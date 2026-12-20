@@ -10,8 +10,9 @@
   "dependencies": {
     "@tanstack/react-router": "1.170.18",
     "@tanstack/react-start": "1.168.32",
+    "better-result": "^3.0.1",
     "better-sqlite3": "^12.2.0",
-    "db-result": "^0.2.0",
+    "db-result": "^0.3.2",
     "drizzle-orm": "1.0.0-rc.4",
     "react": "~19.2.4",
     "react-dom": "~19.2.4",

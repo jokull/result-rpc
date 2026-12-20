@@ -127,5 +127,4 @@ export const createContext = (): AppContext => ({ db });
 export const rpcHandler = createFetchHandler({
   router,
   createContext,
-  contractVersion: "09-waku",
 });

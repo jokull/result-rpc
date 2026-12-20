@@ -10,15 +10,9 @@
  * loader is `createServerFn`: Start compiles the handler body out of the
  * client bundle and leaves a fetch stub behind.
  *
- * Each server function builds its own per-request runtime over an
- * in-process PARITY server client (same middleware, codecs and envelope as
- * the wire), prefetches, and returns `runtime.dehydrate()` — a plain
- * `{ v, serializer, payload }` object that rides the loader's SSR payload
- * like any other loader data. The route component hands it to
- * `<ResultRpcHydrationBoundary>`.
- *
- * (RSC's `cache()` per-request memo has no analogue here, and needs none:
- * one loader = one server call = one runtime = one dehydrate.)
+ * Each server function builds a direct client and a runtime. Its snapshot
+ * contains { v, serializer, contract, payload } and crosses into the route
+ * as ordinary loader data.
  */
 import { createServerFn } from "@tanstack/react-start";
 import { createQueryRuntime } from "result-rpc/query";

@@ -8,9 +8,15 @@ importers:
 
   .:
     dependencies:
+      better-result:
+        specifier: ^3.0.1
+        version: 3.0.1
       better-sqlite3:
         specifier: ^12.2.0
         version: 12.11.1
+      db-result:
+        specifier: ^0.3.2
+        version: 0.3.2(drizzle-orm@1.0.0-rc.4(@types/better-sqlite3@7.6.13)(better-sqlite3@12.11.1))
       drizzle-orm:
         specifier: 1.0.0-rc.4
         version: 1.0.0-rc.4(@types/better-sqlite3@7.6.13)(better-sqlite3@12.11.1)
@@ -25,7 +31,7 @@ importers:
         version: 19.2.8(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(webpack@5.109.0)
       result-rpc:
         specifier: file:../..
-        version: file:../..(react@19.2.8)
+        version: file:../..(better-result@3.0.1)(react@19.2.8)
       waku:
         specifier: 1.0.0-beta.8
         version: 1.0.0-beta.8(@types/node@26.1.1)(react-dom@19.2.8(react@19.2.8))(react-server-dom-webpack@19.2.8(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(webpack@5.109.0))(react@19.2.8)(terser@5.49.0)
@@ -183,8 +189,8 @@ packages:
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
 
-  '@tanstack/query-core@5.101.4':
-    resolution: {integrity: sha512-gNwcvOJcRbLWPOLG/2OBm+zM+Yv+MKsXKEOWC57USuZDEsI71hEErQsiEGx5wX9rzWWkfwM0fVSPoiIFSsxfiw==}
+  '@tanstack/query-core@5.108.9':
+    resolution: {integrity: sha512-ymbA7PTXmWQPAxCnw6FyOzsQuUQih6RbA0SE3hUIVitjIbgR0uni2RBg/hmCs5TiPJlQTidtDfwK6DRUrb7zRw==}
 
   '@tybys/wasm-util@0.10.3':
     resolution: {integrity: sha512-F3fo1MYrRJYL3zER0OUOmkutjr1Vp23m7OsSgp7nq4SP6OqX6C/56XFIPAl5bt3zaBRjmW7SGz3u/6LwFpYcOg==}
@@ -317,6 +323,9 @@ packages:
     engines: {node: '>=6.0.0'}
     hasBin: true
 
+  better-result@3.0.1:
+    resolution: {integrity: sha512-rnCeqEXkKPHmz5MO5ZroPRDyHe4YvlNPyy7qj8cVcWs/GnvSvC3086G74/220W+wWcIWlXgzvcjskFV0A4blUQ==}
+
   better-sqlite3@12.11.1:
     resolution: {integrity: sha512-dq9AtApgg5PGFtBzPFSBl3HZQjHok5gaQCM6zh2Yk0aSmDCs1CbnVI8/HgASQkNKsWFpseIO9beg5xxpYhbIfA==}
     engines: {node: 20.x || 22.x || 23.x || 24.x || 25.x || 26.x}
@@ -354,6 +363,18 @@ packages:
   csstype@3.2.3:
     resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
 
+  db-result@0.3.2:
+    resolution: {integrity: sha512-fwmRAMEXZ3MC3cHLiyTaV/BwApL840Kp8AGd9ohw6fzXcFfMYDe5t2uJVH9QMXhTy9yflOHt7/IBGfvM6mgVWA==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      drizzle-orm: '>=1.0.0-rc.0'
+      kysely: '>=0.29.0'
+    peerDependenciesMeta:
+      drizzle-orm:
+        optional: true
+      kysely:
+        optional: true
+
   decompress-response@6.0.0:
     resolution: {integrity: sha512-aW35yZM6Bb/4oJlZncMH2LCoZtJXTRxES17vE3hoRiowU2kWHaJKFkSBDnDR+cm9J+9QhXmREyIfv0pji9ejCQ==}
     engines: {node: '>=10'}
@@ -366,8 +387,9 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
-  devalue@5.8.2:
-    resolution: {integrity: sha512-DObPPAfdtFbXjxLqK8s2Xk9ZuWz5+ZoFEhC7J76es4GU/rEiXwHTmbImoCdyoCOcBH1UF3+Cz6Z2sYD4hyl5TA==}
+  devalue@6.0.2:
+    resolution: {integrity: sha512-6V1HzU4to74skg//ScZR2mp9bdz+rESC9jQzVIIG/ha0HYgymHcXIQQCjH0+ivRaSuY82fa9fZ7Ro6QZT4s4uw==}
+    engines: {node: '>=22.17'}
 
   dotenv@17.4.2:
     resolution: {integrity: sha512-nI4U3TottKAcAD9LLud4Cb7b2QztQMUEfHbvhTH09bqXTxnSie8WnjPALV/WMCrJZ6UV/qHJ6L03OqO3LcdYZw==}
@@ -835,8 +857,9 @@ packages:
 
   result-rpc@file:../..:
     resolution: {directory: ../.., type: directory}
-    engines: {node: '>=20'}
+    engines: {node: '>=22.18.0'}
     peerDependencies:
+      better-result: ^3.0.0
       react: '>=18.3'
 
   rolldown@1.1.5:
@@ -908,6 +931,15 @@ packages:
   tar-stream@2.2.0:
     resolution: {integrity: sha512-ujeqbceABgwMZxEJnk2HDY2DlnUZ+9oEcb1KzTVfYHio0UE6dG71n60d8D2I4qNvleWrrXpmjpt7vZeF1LnMZQ==}
     engines: {node: '>=6'}
+
+  temporal-polyfill@1.0.9:
+    resolution: {integrity: sha512-DPZZyb4Q8fwVUtWCN0Ugj4ZEHC0BfNHJxqRkNKpCSC9A0m7KowVRBz6mq8SjVvafMG+f7y8uioOICCNmj+j84Q==}
+
+  temporal-spec@1.0.1:
+    resolution: {integrity: sha512-wxVoanmDeavXie1vu2JaQ3WIc3JZnWAOYFBsJyATaVsXsycKYUflGsyBmrRSnoCpZJpwPyr38VpgSUlQ8CbFxg==}
+
+  temporal-utils@1.0.5:
+    resolution: {integrity: sha512-8gRTzLbYDO3e4riWZ+wbKQ70Q8A5j8EI7fpSPgni151f/dDg26mPwfin1d/xk0TssDGuPE3hNfUwWsZf9DZi3A==}
 
   terser@5.49.0:
     resolution: {integrity: sha512-SNiDnXyHSrxVcIOtVbULzcTmniUiwcV7Nwdyj1twVubeTmbjoa8p69KKDpfkdoOavuM4/GRm1+ykI8qqnavHoA==}
@@ -1126,7 +1158,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.0.1': {}
 
-  '@tanstack/query-core@5.101.4': {}
+  '@tanstack/query-core@5.108.9': {}
 
   '@tybys/wasm-util@0.10.3':
     dependencies:
@@ -1280,6 +1312,8 @@ snapshots:
 
   baseline-browser-mapping@2.11.3: {}
 
+  better-result@3.0.1: {}
+
   better-sqlite3@12.11.1:
     dependencies:
       bindings: 1.5.0
@@ -1320,6 +1354,12 @@ snapshots:
 
   csstype@3.2.3: {}
 
+  db-result@0.3.2(drizzle-orm@1.0.0-rc.4(@types/better-sqlite3@7.6.13)(better-sqlite3@12.11.1)):
+    dependencies:
+      better-result: 3.0.1
+    optionalDependencies:
+      drizzle-orm: 1.0.0-rc.4(@types/better-sqlite3@7.6.13)(better-sqlite3@12.11.1)
+
   decompress-response@6.0.0:
     dependencies:
       mimic-response: 3.1.0
@@ -1328,7 +1368,7 @@ snapshots:
 
   detect-libc@2.1.2: {}
 
-  devalue@5.8.2: {}
+  devalue@6.0.2: {}
 
   dotenv@17.4.2: {}
 
@@ -1564,11 +1604,13 @@ snapshots:
 
   require-from-string@2.0.2: {}
 
-  result-rpc@file:../..(react@19.2.8):
+  result-rpc@file:../..(better-result@3.0.1)(react@19.2.8):
     dependencies:
-      '@tanstack/query-core': 5.101.4
-      devalue: 5.8.2
+      '@tanstack/query-core': 5.108.9
+      better-result: 3.0.1
+      devalue: 6.0.2
       react: 19.2.8
+      temporal-polyfill: 1.0.9
 
   rolldown@1.1.5:
     dependencies:
@@ -1655,6 +1697,15 @@ snapshots:
       fs-constants: 1.0.0
       inherits: 2.0.4
       readable-stream: 3.6.2
+
+  temporal-polyfill@1.0.9:
+    dependencies:
+      temporal-spec: 1.0.1
+      temporal-utils: 1.0.5
+
+  temporal-spec@1.0.1: {}
+
+  temporal-utils@1.0.5: {}
 
   terser@5.49.0:
     dependencies:

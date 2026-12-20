@@ -136,5 +136,4 @@ export const rpcHandler = createFetchHandler({
   router,
   createContext,
   endpoint: "/api/rpc",
-  contractVersion: "11-tanstack-start",
 });

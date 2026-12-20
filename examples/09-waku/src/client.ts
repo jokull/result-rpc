@@ -9,7 +9,6 @@ import { appContract } from "./contract.js";
 export const client = createBrowserClient({
   contract: appContract,
   transport: fetchTransport({ url: "/rpc" }),
-  contractVersion: "09-waku",
 });
 
 export type AppClient = typeof client;

@@ -13,7 +13,6 @@ import { appContract } from "./contract.js";
 export const client = createBrowserClient({
   contract: appContract,
   transport: fetchTransport({ url: "/api/rpc" }),
-  contractVersion: "11-tanstack-start",
 });
 
 export type AppClient = typeof client;

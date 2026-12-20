@@ -38,7 +38,7 @@ Waku API endpoints are plain `Request => Response` exports. Nothing to adapt.
 
 - `src/rsc.ts` (server-only) builds ONE runtime per request:
   `cache(() => createQueryRuntime({ client: createServerClient(router, { context }) }))`.
-  Parity mode runs the real middleware/codec/envelope path in-process.
+  The direct client runs middleware and codecs in process. The server and browser derive the same contract version automatically.
 - `src/pages/index.tsx` (`render: 'dynamic'`, async server component)
   awaits `runtime.prefetchPaginated(serverClient.spots.feed, {})` and
   `runtime.prefetch(serverClient.stats.overview, {})`, then renders

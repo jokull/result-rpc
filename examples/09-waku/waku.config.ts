@@ -17,10 +17,7 @@ export default defineConfig({
   vite: {
     resolve: {
       alias: [
-        // Extra (not a published subpath): the react-free query runtime, so
-        // SERVER components can build a prefetch runtime under the
-        // react-server condition, where `result-rpc/react` cannot load
-        // (its module scope calls React.createContext). See NOTES.md.
+        // Server Components call the React-free query entry directly.
         { find: "result-rpc/query", replacement: dist("query/runtime.js") },
         { find: "result-rpc/react", replacement: dist("react/index.js") },
         { find: "result-rpc/server", replacement: dist("server/index.js") },

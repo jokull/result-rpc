@@ -75,7 +75,7 @@ So the boundary is `createServerFn` (`src/ssr.ts`):
 
 ```ts
 export const prefetchHome = createServerFn({ method: "GET" }).handler(async () => {
-  const { runtime, serverClient } = buildRuntime(); // parity server client
+  const { runtime, serverClient } = buildRuntime(); // direct server client
   await Promise.all([
     runtime.prefetchPaginated(serverClient.spots.feed, {}),
     runtime.prefetch(serverClient.stats.overview, {}),

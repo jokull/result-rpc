@@ -1,6 +1,6 @@
 /**
  * Dynamic home page — an async server component. It builds a per-request
- * runtime over the in-process parity client, prefetches the first feed
+ * runtime over the direct server client, prefetches the first feed
  * page and the aggregate, and hands the dehydrated cache across the RSC
  * boundary. The client components under the boundary render "success" on
  * their first paint — no loading flash, no client round-trip.
