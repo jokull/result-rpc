@@ -1007,6 +1007,13 @@ export interface QueryControls {
     readonly updatedAt: number;
 }
 
+// @public
+export interface QueryLoad<T, E extends AnyTaggedError> {
+    dehydrate(): Promise<DehydratedQueryRuntime>;
+    // (undocumented)
+    readonly result: Promise<Result<T, E>>;
+}
+
 // @public (undocumented)
 export interface QueryOptions<in E extends AnyTaggedError> {
     // (undocumented)
@@ -1036,6 +1043,8 @@ export interface QueryRuntime<TClient = unknown> {
     dehydrate(): DehydratedQueryRuntime;
     // (undocumented)
     hydrate(state: DehydratedQueryRuntime): void;
+    load<const TProcedureClient extends QueryProcedureClientLike>(procedure: NarrowProcedureClient<TProcedureClient>, input: ProcedureClientInput<NoInfer<TProcedureClient>>, options?: QueryOptions<ProcedureClientError<NoInfer<TProcedureClient>>>): QueryLoad<ProcedureClientOutput<TProcedureClient>, ProcedureClientError<TProcedureClient>>;
+    loadPaginated<const TProcedureClient extends PaginatedProcedureClientLike>(procedure: NarrowProcedureClient<TProcedureClient>, input: PaginatedClientListInput<NoInfer<TProcedureClient>>, options?: QueryOptions<ProcedureClientError<NoInfer<TProcedureClient>>>): QueryLoad<readonly PaginatedClientItem<TProcedureClient>[], ProcedureClientError<TProcedureClient>>;
     // (undocumented)
     mutation<const TProcedureClient extends MutationProcedureClientLike, TContext = undefined>(procedure: NarrowProcedureClient<TProcedureClient>, options?: MutationOptions<ProcedureClientInput<TProcedureClient>, ProcedureClientOutput<TProcedureClient>, ProcedureClientError<TProcedureClient>, TContext>): ResultMutationObserver<ProcedureClientInput<TProcedureClient>, ProcedureClientOutput<TProcedureClient>, ProcedureClientError<TProcedureClient>>;
     // (undocumented)

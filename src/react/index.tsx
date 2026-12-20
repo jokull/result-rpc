@@ -84,6 +84,7 @@ export type {
   ClientUnaryTypes,
   CreateQueryRuntimeOptions,
   DehydratedQueryRuntime,
+  QueryLoad,
   FetchState,
   MutationOptions,
   MutationProcedureClientLike,

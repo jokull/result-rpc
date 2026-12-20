@@ -74,7 +74,7 @@ const resultSuspenseProps: ResultSuspenseProps = {
   resetKey: "document-route",
 };
 ResultSuspense(resultSuspenseProps);
-import { createQueryRuntime } from "../src/query/runtime.js";
+import { createQueryRuntime, type QueryLoad } from "../src/query/runtime.js";
 // @ts-expect-error the React entry is `use client`; runtime construction belongs to result-rpc/query
 import { createQueryRuntime as unsafeReactRuntime } from "../src/react/index.js";
 void unsafeReactRuntime;
@@ -672,6 +672,28 @@ runtime.cache.updateEntity(ProjectionUser, "u1", () => ({ invented: true }));
 export type _RuntimeRetainsItsExactClient = Assert<Equal<typeof runtime.client, typeof client>>;
 // @ts-expect-error Mutation procedures cannot be used as cache keys.
 runtime.cache.get(client.example.mutation, { id: "valid" });
+const detailLoad = runtime.load(client.example.procedure, { id: "valid" });
+const pageLoad = runtime.loadPaginated(client.example.paginated, { q: "valid" });
+export type _LoadKeepsItsResult = Assert<
+  Equal<typeof detailLoad, QueryLoad<string, ExpectedError>>
+>;
+export type _PageLoadReturnsRows = Assert<
+  Equal<
+    typeof pageLoad,
+    QueryLoad<
+      readonly PaginatedClientItem<typeof client.example.paginated>[],
+      ClientProcedureError<typeof client.example.paginated>
+    >
+  >
+>;
+// @ts-expect-error A load has exactly one procedure and input type.
+runtime.load(selectedQuery, { id: "valid" });
+// @ts-expect-error A load cannot run a mutation.
+runtime.load(client.example.mutation, { id: "valid" });
+// @ts-expect-error A page load takes the list input, never a cursor.
+runtime.loadPaginated(client.example.paginated, { list: { q: "valid" }, cursor: null });
+// @ts-expect-error A paginated procedure must use loadPaginated.
+runtime.load(client.example.paginated, { list: { q: "valid" }, cursor: null });
 const observer = runtime.observe(client.example.procedure, { id: "valid" });
 runtime.observe(client.example.paginationLookalike, {
   list: { q: "valid" },

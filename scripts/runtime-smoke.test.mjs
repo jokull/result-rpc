@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as tick } from "node:timers/promises";
 import { spawnSync } from "node:child_process";
-import { createElement, createRef, Suspense, useImperativeHandle } from "react";
+import { PassThrough } from "node:stream";
+import { renderToPipeableStream } from "react-dom/server";
+import { createElement, createRef, Suspense, use, useImperativeHandle } from "react";
 import { act, create } from "react-test-renderer";
 import { focusManager, onlineManager } from "@tanstack/query-core";
 import { parse, stringify } from "devalue";
@@ -19,6 +21,8 @@ import {
 import { createQueryRuntime } from "result-rpc/query";
 import {
   ResultRpcProvider,
+  ResultRpcHydrationBoundary,
+  useResultQuery,
   useResultMutation,
   useResultSubscription,
   useResultPaginatedQuery,
@@ -824,4 +828,135 @@ test("cancelling the runtime's fire-and-forget mutate does not leave an unhandle
     },
   );
   assert.equal(child.status, 0, child.stderr);
+});
+
+test("React streams each loaded section before its slower sibling settles", async (t) => {
+  const gate = Promise.withResolvers();
+  const started = [];
+  const read = server
+    .procedure()
+    .input(wire.string)
+    .output(wire.string)
+    .query(async ({ input }) => {
+      started.push(input);
+      if (input === "stats") await gate.promise;
+      return ok(input + " ready");
+    });
+  const router = server.router({ read });
+  const client = createServerClient(router, { context: {} });
+  const loader = runtimeFor(t, client);
+  const browser = parity({ read });
+  const reader = runtimeFor(t, browser);
+  const stats = loader.load(client.read, "stats");
+  const feed = loader.load(client.read, "feed");
+
+  function Section({ name }) {
+    const state = useResultQuery(browser.read, name, { staleTime: 60_000 });
+    return createElement("div", null, state.value ?? "empty");
+  }
+  function Hydrate({ snapshot, name }) {
+    return createElement(
+      ResultRpcHydrationBoundary,
+      { state: use(snapshot) },
+      createElement(Section, { name }),
+    );
+  }
+  const section = (name, task) =>
+    createElement(
+      Suspense,
+      { fallback: "waiting for " + name },
+      createElement(Hydrate, { snapshot: task.dehydrate(), name }),
+    );
+  const output = new PassThrough();
+  const fast = Promise.withResolvers();
+  let html = "";
+  const done = Promise.withResolvers();
+  output.setEncoding("utf8");
+  output.on("data", (chunk) => {
+    html += chunk;
+    if (html.includes("feed ready")) fast.resolve();
+  });
+  output.on("end", done.resolve);
+  output.on("error", done.reject);
+  const stream = renderToPipeableStream(
+    createElement(
+      ResultRpcProvider,
+      { runtime: reader },
+      createElement("main", null, section("stats", stats), section("feed", feed)),
+    ),
+    {
+      onShellReady() {
+        stream.pipe(output);
+      },
+      onError(cause) {
+        fast.reject(cause);
+        done.reject(cause);
+      },
+    },
+  );
+  t.after(() => {
+    gate.resolve();
+    stream.abort();
+  });
+  await Promise.race([fast.promise, done.promise]);
+  assert.match(html, /feed ready/);
+  assert.match(html, /waiting for stats/);
+  assert.doesNotMatch(html, /stats ready|empty/);
+  gate.resolve();
+  await done.promise;
+  assert.match(html, /stats ready/);
+  assert.deepEqual(started, ["stats", "feed"]);
+});
+
+test("one mutation refetches each active query once across touch, writes and affects", async (t) => {
+  const User = defineModel("overlap-user", {
+    key: "id",
+    shape: { id: wire.string, name: wire.string },
+  });
+  const calls = [];
+  const list = server
+    .procedure()
+    .input(wire.string)
+    .output(wire.array(User.all("test fixture")))
+    .query(({ input }) => {
+      calls.push(input);
+      return ok([
+        { id: "a", name: "Ann" },
+        { id: "b", name: "Ben" },
+      ]);
+    });
+  const rename = server
+    .procedure()
+    .input(wire.string)
+    .output(wire.boolean)
+    .writes(User, (id) => id)
+    .affects(list, () => "active")
+    .affects(list)
+    .mutation(({ touch }) => {
+      touch(User, "a");
+      touch(User, "b");
+      return ok(true);
+    });
+  const router = server.router({ list, rename });
+  const client = createFixtureClient({
+    router,
+    transport: fetchTransport({ url, fetch: localFetch(router) }),
+  });
+  const runtime = runtimeFor(t, client);
+  await runtime.prefetch(client.list, "inactive");
+  await runtime.prefetch(client.list, "active");
+  const active = runtime.observe(client.list, "active", { staleTime: Infinity });
+  const stop = active.subscribe(() => {});
+  t.after(stop);
+  assert.equal(
+    (await runtime.mutation(client.rename).getCurrentState().mutateAsync("a")).isOk(),
+    true,
+  );
+  await tick();
+  assert.deepEqual(calls, ["inactive", "active", "active"]);
+  const inactive = runtime.observe(client.list, "inactive", { staleTime: Infinity });
+  const unsubscribe = inactive.subscribe(() => {});
+  t.after(unsubscribe);
+  await tick();
+  assert.deepEqual(calls, ["inactive", "active", "active", "inactive"]);
 });

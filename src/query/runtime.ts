@@ -1,6 +1,8 @@
 import {
   CancelledError,
   dehydrate as dehydrateQueryClient,
+  dehydrateQuery,
+  type Query,
   hydrate as hydrateQueryClient,
   hashKey,
   InfiniteQueryObserver,
@@ -895,6 +897,13 @@ export interface DehydratedQueryRuntime {
   readonly payload: string;
 }
 
+/** A server-side read. Only the value from dehydrate() crosses the wire. */
+export interface QueryLoad<T, E extends AnyTaggedError> {
+  readonly result: Promise<Result<T, E>>;
+  /** Snapshot just this read, including a declared failure. */
+  dehydrate(): Promise<DehydratedQueryRuntime>;
+}
+
 export interface QueryRuntime<TClient = unknown> {
   /** The client this runtime was created with. */
   readonly client: TClient;
@@ -912,6 +921,12 @@ export interface QueryRuntime<TClient = unknown> {
     input: ProcedureClientInput<NoInfer<TProcedureClient>>,
     options?: QueryOptions<ProcedureClientError<NoInfer<TProcedureClient>>>,
   ): Promise<ProcedureClientResult<TProcedureClient>>;
+  /** Start a read now. Concurrent loads of the same key share one request. */
+  load<const TProcedureClient extends QueryProcedureClientLike>(
+    procedure: NarrowProcedureClient<TProcedureClient>,
+    input: ProcedureClientInput<NoInfer<TProcedureClient>>,
+    options?: QueryOptions<ProcedureClientError<NoInfer<TProcedureClient>>>,
+  ): QueryLoad<ProcedureClientOutput<TProcedureClient>, ProcedureClientError<TProcedureClient>>;
   observePaginated<const TProcedureClient extends PaginatedProcedureClientLike>(
     procedure: NarrowProcedureClient<TProcedureClient>,
     input: PaginatedClientListInput<NoInfer<TProcedureClient>>,
@@ -927,6 +942,15 @@ export interface QueryRuntime<TClient = unknown> {
     options?: QueryOptions<ProcedureClientError<NoInfer<TProcedureClient>>>,
   ): Promise<
     Result<readonly PaginatedClientItem<TProcedureClient>[], ProcedureClientError<TProcedureClient>>
+  >;
+  /** Start a paginated read and retain its cursors for hydration. */
+  loadPaginated<const TProcedureClient extends PaginatedProcedureClientLike>(
+    procedure: NarrowProcedureClient<TProcedureClient>,
+    input: PaginatedClientListInput<NoInfer<TProcedureClient>>,
+    options?: QueryOptions<ProcedureClientError<NoInfer<TProcedureClient>>>,
+  ): QueryLoad<
+    readonly PaginatedClientItem<TProcedureClient>[],
+    ProcedureClientError<TProcedureClient>
   >;
   mutation<const TProcedureClient extends MutationProcedureClientLike, TContext = undefined>(
     procedure: NarrowProcedureClient<TProcedureClient>,
@@ -1148,6 +1172,7 @@ export const createQueryRuntime = <TClient>(
     model: AnyModel,
     id: EntityId,
     produce: (current: Record<string, unknown>) => Record<string, unknown>,
+    refresh: Set<string>,
     captureUndo = false,
   ): ReadonlyArray<() => void> => {
     const restores: Array<() => void> = [];
@@ -1158,10 +1183,10 @@ export const createQueryRuntime = <TClient>(
 
       // A response already in flight predates the patch. Cancel it before
       // editing so a revert cannot undo the patch or call the updater twice.
-      const cancelledRead =
-        query.state.fetchStatus !== "idle"
-          ? queryClient.cancelQueries({ queryKey, exact: true })
-          : undefined;
+      if (query.state.fetchStatus !== "idle") {
+        void queryClient.cancelQueries({ queryKey, exact: true });
+        refresh.add(hash);
+      }
       const edits: { key: string; before: unknown; after: unknown }[][] = [];
       const applied = patchOneQuery(
         queryKey,
@@ -1180,9 +1205,6 @@ export const createQueryRuntime = <TClient>(
             }
           : produce,
       );
-      if (cancelledRead) {
-        void cancelledRead.then(() => queryClient.invalidateQueries({ queryKey, exact: true }));
-      }
       if (!applied || !captureUndo) continue;
       restores.push(() => {
         if (queryClient.getQueryCache().get(hash) !== query || !unreconciledLocalWrites.has(hash))
@@ -1201,18 +1223,27 @@ export const createQueryRuntime = <TClient>(
     return restores;
   };
 
-  /** Invalidate every query containing any of the entity keys (`model:id`). */
-  const invalidateEntityKeys = (keys: readonly EntityCacheKey[]): Promise<void> =>
-    Promise.all(
-      keys.flatMap((key) =>
-        [...(entityToQueries.get(key) ?? [])].map((hash) => {
-          const queryKey = queryKeyByHash.get(hash);
-          return queryKey
-            ? queryClient.invalidateQueries({ queryKey, exact: true })
-            : Promise.resolve();
-        }),
-      ),
-    ).then(() => undefined);
+  // One pass per write. A list may match several entity IDs, an explicit
+  // input and a whole-procedure invalidation at the same time.
+  const invalidateMatches = (hashes: Set<string>, paths?: Set<string>): Promise<void> => {
+    if (!hashes.size && !paths?.size) return Promise.resolve();
+    return queryClient.invalidateQueries({
+      predicate: (query) =>
+        hashes.has(query.queryHash) ||
+        (typeof query.queryKey[0] === "string" && paths?.has(query.queryKey[0]) === true),
+    });
+  };
+
+  const addEntityMatches = (hashes: Set<string>, key: EntityCacheKey) => {
+    for (const hash of entityToQueries.get(key) ?? []) hashes.add(hash);
+  };
+
+  const declaredKey = (model: AnyModel, id: ModelKeyInput) => {
+    const resolved = entityIdFor(model, id);
+    if (resolved === undefined)
+      throw new TypeError(`Entity key for ${model.name} is missing key fields`);
+    return entityKey(model.name, resolved);
+  };
 
   /**
    * Per-entity write ordering. Responses carry no versions, so arrival order
@@ -1228,21 +1259,26 @@ export const createQueryRuntime = <TClient>(
   const entityWriteSeq = new Map<EntityCacheKey, number>();
 
   /** Mutation output entities drive write-through patches by identity. */
-  const applyEntityWrites = (output: unknown, seq?: number): void => {
+  const applyEntityWrites = (output: unknown, seq: number) => {
+    const written = new Set<EntityCacheKey>();
+    const refresh = new Set<string>();
     for (const entity of collectEntities(output)) {
       const key = entityKey(entity.model.name, entity.id);
-      if (seq !== undefined) {
-        const last = entityWriteSeq.get(key);
-        if (last !== undefined && last > seq) {
-          void invalidateEntityKeys([key]);
-          continue;
-        }
-        entityWriteSeq.set(key, seq);
+      const last = entityWriteSeq.get(key);
+      if (last !== undefined && last > seq) {
+        addEntityMatches(refresh, key);
+        continue;
       }
-      patchQueriesWith(entity.model, entity.id, (current) =>
-        mergeByExistingKeys(current, entity.value),
+      entityWriteSeq.set(key, seq);
+      written.add(key);
+      patchQueriesWith(
+        entity.model,
+        entity.id,
+        (current) => mergeByExistingKeys(current, entity.value),
+        refresh,
       );
     }
+    return { written, refresh };
   };
 
   /**
@@ -1349,18 +1385,14 @@ export const createQueryRuntime = <TClient>(
       const metadata = metadataFor(procedure);
       await queryClient.invalidateQueries({ queryKey: [metadata.path] });
     },
-    invalidateEntity: (model, id) => {
-      const resolved = entityIdFor(model, id);
-      if (resolved === undefined) {
-        throw new TypeError(`Entity key for ${model.name} is missing key fields`);
-      }
-      return invalidateEntityKeys([entityKey(model.name, resolved)]);
-    },
+    invalidateEntity: (model, id) =>
+      invalidateMatches(new Set(entityToQueries.get(declaredKey(model, id)))),
     updateEntity: (model, id, updater) => {
       const resolved = entityIdFor(model, id);
       if (resolved === undefined) {
         throw new TypeError(`Entity key for ${model.name} is missing key fields`);
       }
+      const refresh = new Set<string>();
       const restores = patchQueriesWith(
         model,
         resolved,
@@ -1373,8 +1405,10 @@ export const createQueryRuntime = <TClient>(
           }
           return mergeByExistingKeys(current, fresh);
         },
+        refresh,
         true,
       );
+      void invalidateMatches(refresh);
       return () => {
         for (const restore of restores) restore();
       };
@@ -1500,6 +1534,78 @@ export const createQueryRuntime = <TClient>(
     if (fresh.length > 0) hydrateQueryClient(queryClient, { queries: fresh });
   };
 
+  const canDehydrate = (query: Query) =>
+    query.state.status === "success" || isDehydratableFailure(query.state.error);
+
+  const encodeSnapshot = (dehydrated: DehydratedState): DehydratedQueryRuntime => {
+    // TanStack spreads `query.state`, so the live TaggedError instance would
+    // ride along; the serializer rejects class instances by design. Send the
+    // same wire form the transport would, and reify on the way back in.
+    // A success carries `error: null`, not `undefined`, so test for the thing
+    // being converted rather than for absence. `fetchFailureReason` holds the
+    // same instance and is a retry detail about one attempt, not part of the
+    // answer, so it is dropped rather than translated.
+    const queries = dehydrated.queries.map((query) => ({
+      ...query,
+      state: {
+        ...query.state,
+        data: readValue(query.state.data),
+        error: isTaggedError(query.state.error) ? query.state.error.toJSON() : null,
+        fetchFailureReason: null,
+      },
+    }));
+    const encoded = serialize({ ...dehydrated, queries }, { maxBytes: DEFAULT_MAX_WIRE_BYTES });
+    if (!encoded.ok) throw new TypeError("Query cache is not wire-serializable");
+    return {
+      v: 1,
+      serializer: SERIALIZER_VERSION,
+      contract: contractVersion,
+      payload: encoded.value,
+    };
+  };
+
+  const loads = new Map<string, QueryLoad<unknown, AnyTaggedError>>();
+  const startLoad = <T, E extends AnyTaggedError>(
+    key: ResultQueryKey,
+    fetch: () => Promise<Result<T, E>>,
+  ): QueryLoad<T, E> => {
+    const hash = hashKey(key);
+    const pending = loads.get(hash);
+    // queryKey checks client identity. Within this runtime one path and
+    // encoded input have one procedure, output type and error registry.
+    if (pending) return pending as QueryLoad<T, E>;
+
+    let entry: DehydratedState["queries"][number] | undefined;
+    let snapshot: Promise<DehydratedQueryRuntime> | undefined;
+    const result = fetch().then(
+      (value) => {
+        const query = queryClient.getQueryCache().get(hash);
+        if (loads.get(hash) !== load || !query) throw cancelled;
+        // Capture the settled state before gcTime or another write changes it.
+        // A redirect may only need result, so defer serialization until asked.
+        if (canDehydrate(query)) entry = dehydrateQuery(query);
+        return value;
+      },
+      (failure: unknown) => {
+        throw loads.get(hash) === load ? failure : cancelled;
+      },
+    );
+    const load: QueryLoad<T, E> = {
+      result,
+      dehydrate: () =>
+        (snapshot ??= result.then(() =>
+          encodeSnapshot({ queries: entry ? [entry] : [], mutations: [] }),
+        )),
+    };
+    loads.set(hash, load);
+    const release = () => {
+      if (loads.get(hash) === load) loads.delete(hash);
+    };
+    // Also observe rejections if a redirect abandons a sibling read.
+    void result.then(release, release);
+    return load;
+  };
+
   const runtime: QueryRuntime<TClient> = {
     client: options.client,
     cache,
@@ -1586,6 +1692,12 @@ export const createQueryRuntime = <TClient>(
         destroy: () => observer.destroy(),
       };
     },
+    load: (procedure, input, queryOptions) =>
+      startLoad(queryKey(procedure, input), () => runtime.prefetch(procedure, input, queryOptions)),
+    loadPaginated: (procedure, input, queryOptions) =>
+      startLoad(queryKey(procedure, input), () =>
+        runtime.prefetchPaginated(procedure, input, queryOptions),
+      ),
     prefetch: async (procedure, input, prefetchOptions) => {
       const observer = runtime.observe(procedure, input, prefetchOptions);
       try {
@@ -1812,35 +1924,25 @@ export const createQueryRuntime = <TClient>(
             ? {}
             : { onMutate: ({ input }: Invocation) => mutationOptions.optimistic!(input, cache) }),
           onSuccess: async (value, { input, sequence, touched }, context) => {
-            // Entities the mutation returned patch every containing query in
-            // place — field freshness by identity, zero refetches.
-            const written = new Set<EntityCacheKey>(
-              collectEntities(value).map((entity) => entityKey(entity.model.name, entity.id)),
-            );
-            applyEntityWrites(value, sequence);
-            // Server-declared writes (handler `touch`): identity invalidation
-            // for cascades and deletes the output cannot mention. Entities the
-            // output DID carry were just patched everywhere — refetching those
-            // same queries again would be redundant.
-            if (touched && touched.length > 0) {
-              const cascades = touched.filter((key) => !written.has(key));
-              if (cascades.length > 0) void invalidateEntityKeys(cascades);
+            const { written, refresh } = applyEntityWrites(value, sequence);
+            // Returned entities have already patched their projections. A
+            // touched or declared ID absent from the output needs a refetch.
+            for (const key of touched ?? []) {
+              if (!written.has(key)) addEntityMatches(refresh, key);
             }
-            // .writes(): identity invalidation for mutations whose output
-            // doesn't carry the entity.
             for (const entry of declaredWrites) {
-              void cache.invalidateEntity(entry.model, entry.map(input));
+              const key = declaredKey(entry.model, entry.map(input));
+              if (!written.has(key)) addEntityMatches(refresh, key);
             }
-            // .affects(): declared membership/blast-radius invalidation.
+            // Membership can change even when an entity was patched.
+            const paths = new Set<string>();
             for (const entry of declaredAffects) {
               const target = resolveAffectsTarget(entry.target);
               if (!target) continue;
-              if (entry.map) {
-                void cache.invalidate(target, entry.map(input));
-              } else {
-                void cache.invalidateAll(target);
-              }
+              if (entry.map) refresh.add(hashKey(queryKey(target, entry.map(input))));
+              else paths.add(metadataFor(target).path);
             }
+            void invalidateMatches(refresh, paths);
             await mutationOptions.onSuccess?.(value, input);
             await mutationOptions.onSettled?.(ok(value), input, context, cache);
           },
@@ -2072,7 +2174,8 @@ export const createQueryRuntime = <TClient>(
               // sequence at arrival: stream order is respected, and a slower
               // mutation response from before the event cannot regress it.
               if (result.status === "ok") {
-                applyEntityWrites(result.value, nextWriteSeq());
+                const { refresh } = applyEntityWrites(result.value, nextWriteSeq());
+                void invalidateMatches(refresh);
                 // Derived from the value the client just decoded, using the
                 // same declared function the server side would apply — which
                 // is why no event id has to ride the wire frame.
@@ -2124,44 +2227,16 @@ export const createQueryRuntime = <TClient>(
         close,
       };
     },
-    dehydrate: () => {
-      const dehydrated = dehydrateQueryClient(queryClient, {
-        // A declared domain failure is the answer, not a failed prefetch: a
-        // server-rendered detail page for a row that does not exist should say
-        // so on first paint rather than after a client round-trip. Framework
-        // and transport failures stay out — those are transient facts about one
-        // attempt, and baking one in would strand the client on a stale verdict.
-        shouldDehydrateQuery: (query) =>
-          query.state.status === "success" || isDehydratableFailure(query.state.error),
-        shouldDehydrateMutation: () => false,
-      });
-      // TanStack spreads `query.state`, so the live TaggedError instance would
-      // ride along; the serializer rejects class instances by design. Send the
-      // same wire form the transport would, and reify on the way back in.
-      // A success carries `error: null`, not `undefined`, so test for the thing
-      // being converted rather than for absence. `fetchFailureReason` holds the
-      // same instance and is a retry detail about one attempt, not part of the
-      // answer, so it is dropped rather than translated.
-      const queries = dehydrated.queries.map((query) => ({
-        ...query,
-        state: {
-          ...query.state,
-          data: readValue(query.state.data),
-          error: isTaggedError(query.state.error) ? query.state.error.toJSON() : null,
-          fetchFailureReason: null,
-        },
-      }));
-      const encoded = serialize({ ...dehydrated, queries }, { maxBytes: DEFAULT_MAX_WIRE_BYTES });
-      if (!encoded.ok) throw new TypeError("Query cache is not wire-serializable");
-      return {
-        v: 1,
-        serializer: SERIALIZER_VERSION,
-        contract: contractVersion,
-        payload: encoded.value,
-      };
-    },
+    dehydrate: () =>
+      encodeSnapshot(
+        dehydrateQueryClient(queryClient, {
+          shouldDehydrateQuery: canDehydrate,
+          shouldDehydrateMutation: () => false,
+        }),
+      ),
     hydrate: (state) => applyHydration(decodeDehydrated(state)),
     clear: () => {
+      loads.clear();
       queryClient.clear();
       entityToQueries.clear();
       queryToEntities.clear();
