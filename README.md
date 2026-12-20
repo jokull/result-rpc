@@ -153,7 +153,9 @@ behind them ship with the package: [ARCHITECTURE.md](ARCHITECTURE.md) and
 
 ## Status
 
-Upgrading to `0.6.0` requires Node.js 22.18.0 or newer. Route names must be
+`0.6.0` is published through [GitHub Actions](https://github.com/jokull/result-rpc/actions/workflows/release.yml) with npm provenance.
+
+Upgrading requires Node.js 22.18.0 or newer. Route names must be
 nonempty and cannot contain dots. Replace `{ "posts.list": list }` with
 `{ posts: { list } }` to keep the same wire path.
 

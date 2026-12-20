@@ -1,5 +1,38 @@
 # result-rpc
 
+## 0.6.0
+
+### Minor Changes
+
+- 3f29e01: **Breaking:** Require Node.js 22.18 or newer and move the wire serializer to devalue 6.
+
+  Upgrade Node before installing. The minimum moves from `20.19.5` to `22.18.0`. Existing wire payloads still work. The serializer now escapes unpaired UTF-16 surrogates so they survive UTF-8 transport. This release also updates `@tanstack/query-core` to `^5.104.0` and `temporal-polyfill` to `^1.0.5`.
+
+- 8abe506: **Breaking:** Give each route a nonempty name without dots. Result-rpc joins route names with dots on the wire. Both `{ "posts.list": list }` and `{ posts: { list } }` used to register as `posts.list`, so one handler could replace the other. Use the nested form. Contracts and executable routers now reject ambiguous names at construction.
+- 9b18fcb: Start independent reads together with `runtime.load(procedure, input)` and `runtime.loadPaginated(procedure, list)`. Concurrent loads of the same key share a request.
+
+  Await `load.result` in a loader to decide whether to redirect, or await `load.dehydrate()` inside a Suspense boundary to stream that section. The snapshot includes only that query and carries declared failures such as `spot/not-found`. The [Next.js example](https://github.com/jokull/result-rpc/tree/main/examples/10-nextjs) streams the feed and stats independently.
+
+  [Alex (@KATT)](https://github.com/KATT)’s [raf-query](https://github.com/KATT/raf-query) inspired the loader API.
+
+- 8abe506: Direct server clients can pass `{ lastEventId }` as the second argument to a resumable subscription. A query runtime reconnecting to the same handler now passes the last event ID just as it does over HTTP.
+
+### Patch Changes
+
+- 3ebb171: Hydration no longer notifies existing readers during React render. New keys are available on the first paint. Updates to existing keys merge after commit. This fixes React’s “Cannot update a component while rendering a different component” warning with nested boundaries.
+
+  `cache.update` and optimistic writes brand entities even when the slot was empty. Hydration round-trips cached values through the output codec so a transforming `wire.codec` keeps its application value.
+
+- 9b18fcb: A single mutation now refetches each matching active query once, even when several `touch()`, `.writes()` and `.affects()` declarations match the same list. Inactive queries wait for their next reader.
+- 3f29e01: Remove the `postinstall` script from the published package. It ran `bun run build` inside the consumer's `node_modules/result-rpc`, which fails (`bun` or `tsdown` not found) on any package manager that runs dependency lifecycle scripts, such as npm 10. The package ships a prebuilt `dist`, so no install-time build is needed.
+- 8abe506: A lost response could run a mutation twice if the browser went offline while the request was in flight. The fetch and batch transports now report `client/offline` only when they know they never sent the request. A network failure after dispatch leaves the outcome unknown. Check the server before retrying a non-idempotent write.
+
+  - Starting a second mutation on one observer keeps the new result and cache updates when the first call finishes late. Rolling back an optimistic update restores an empty slot and preserves later edits.
+  - Query keys for `wire.record` inputs ignore insertion order. `.affects()` targets the declared query even when another procedure uses the same codecs.
+  - Idle server runtimes and providers abandoned by Suspense release their listeners. Hydration checks cached values before notifying readers, preserves newer local data and respects `staleTime` for declared failures on mount.
+  - Queries can return `undefined`. Tagged errors support transforming codecs and typed arrays.
+  - Oversized subscription events now close the handler and report the failure in sequence. Closing a direct server subscription aborts the handler's signal. A direct call cancelled before dispatch skips the handler, and cancelling an in-flight mutation runs its `onCancel` cleanup.
+
 ## 0.5.0
 
 ### Minor Changes
