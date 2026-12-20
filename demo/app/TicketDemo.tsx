@@ -109,6 +109,24 @@ function workspaceToken(): string {
   return token;
 }
 
+// The transport needs the current role when a request is dispatched.
+// Keep its client and cache alive across sign-in and permission changes.
+function createAccessStore() {
+  let access: DemoAccess = "writer";
+  const listeners = new Set<() => void>();
+  return {
+    getAccess: () => access,
+    changeAccess(next: DemoAccess) {
+      access = next;
+      for (const notify of listeners) notify();
+    },
+    subscribe(notify: () => void) {
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    },
+  };
+}
+
 export function TicketDemo() {
   const workspace = useSyncExternalStore(
     () => () => undefined,
@@ -117,7 +135,8 @@ export function TicketDemo() {
   );
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
   const [proof, setProof] = useState<Proof>(initialProof);
-  const [access, setAccess] = useState<DemoAccess>("writer");
+  const [{ getAccess, changeAccess, subscribe }] = useState(createAccessStore);
+  const access = useSyncExternalStore(subscribe, getAccess, getAccess);
   const [authPrompt, setAuthPrompt] = useState<WriteAction>();
   const [writePrompt, setWritePrompt] = useState<{
     action: WriteAction;
@@ -125,24 +144,18 @@ export function TicketDemo() {
   }>();
   const [failureLabOpen, setFailureLabOpen] = useState(false);
   const [conflictNext, setConflictNext] = useState(false);
-  const accessRef = useRef(access);
   const conflictRef = useRef(conflictNext);
 
-  const changeAccess = useCallback((next: DemoAccess) => {
-    accessRef.current = next;
-    setAccess(next);
-  }, []);
   const changeConflictNext = useCallback((next: boolean) => {
     conflictRef.current = next;
     setConflictNext(next);
   }, []);
   const consumeConflict = useCallback(() => {
-    if (accessRef.current !== "writer" || !conflictRef.current) return false;
+    if (getAccess() !== "writer" || !conflictRef.current) return false;
     conflictRef.current = false;
     setConflictNext(false);
     return true;
-  }, []);
-  const getAccess = useCallback(() => accessRef.current, []);
+  }, [getAccess]);
 
   const onLoginRequired = useCallback((action: WriteAction) => {
     setAuthPrompt(action);
@@ -620,7 +633,7 @@ function TicketEditor({
       detail:
         "The optimistic entity update reaches this detail and its list row. The server response reconciles the same identity with zero query refetches.",
     });
-    void edit.mutate(next).catch(() => undefined);
+    edit.mutate(next);
   };
 
   const changeStatus = (status: Status) => {
@@ -630,7 +643,7 @@ function TicketEditor({
       detail:
         "The entity updates immediately. Because status can move it out of this filtered list, .affects() then refetches list membership and stats.",
     });
-    void move.mutate({ id: ticket.id, status }).catch(() => undefined);
+    move.mutate({ id: ticket.id, status });
   };
 
   return (
@@ -850,7 +863,7 @@ function ProofPanel({
       <button
         className="reset-button"
         disabled={reset.state === "pending"}
-        onClick={() => void reset.mutate({}).catch(() => undefined)}
+        onClick={() => reset.mutate({})}
       >
         {reset.state === "pending" ? "Restoring…" : "Restore sample tickets"}
       </button>
@@ -878,14 +891,12 @@ function CreateDialog({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!title.trim()) return;
-    void create
-      .mutate({
-        id: `ticket-${crypto.randomUUID()}`,
-        title: title.trim(),
-        description: description.trim() || "Created from the result-rpc demo.",
-        priority,
-      })
-      .catch(() => undefined);
+    create.mutate({
+      id: `ticket-${crypto.randomUUID()}`,
+      title: title.trim(),
+      description: description.trim() || "Created from the result-rpc demo.",
+      priority,
+    });
   };
   return (
     <div
