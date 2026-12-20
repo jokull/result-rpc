@@ -59,26 +59,28 @@ const seed = (sqlite: Database.Database) => {
   const insert = sqlite.prepare(
     "INSERT INTO spots (id, name, city, description, likes) VALUES (?, ?, ?, ?, ?)",
   );
-  const tx = sqlite.transaction(() => {
-    NAMES.forEach((name, i) => {
-      const id = `spot-${String(i + 1).padStart(2, "0")}`;
-      const city = CITIES[i % CITIES.length]!;
-      insert.run(
-        id,
-        name,
-        city,
-        `A ${city} favorite: ${name.toLowerCase()}. Best before the crowds arrive.`,
-        (i * 7) % 23,
-      );
-    });
+  NAMES.forEach((name, i) => {
+    const id = `spot-${String(i + 1).padStart(2, "0")}`;
+    const city = CITIES[i % CITIES.length]!;
+    insert.run(
+      id,
+      name,
+      city,
+      `A ${city} favorite: ${name.toLowerCase()}. Best before the crowds arrive.`,
+      (i * 7) % 23,
+    );
   });
-  tx();
 };
 
-const sqlite = new Database(DB_PATH);
-sqlite.pragma("journal_mode = WAL");
-seed(sqlite);
+// Build workers import the route in parallel. Open SQLite on the first
+// request and hold the write lock across the empty check and seed inserts.
+const openDb = () => {
+  const sqlite = new Database(DB_PATH);
+  sqlite.transaction(() => seed(sqlite)).immediate();
+  return drizzle({ client: sqlite });
+};
 
-export const db = drizzle({ client: sqlite });
-export type Db = typeof db;
+export type Db = ReturnType<typeof openDb>;
+let db: Db | undefined;
+export const getDb = () => (db ??= openDb());
 export { spots };

@@ -13,7 +13,6 @@ import { appContract } from "./contract";
 export const client = createBrowserClient({
   contract: appContract,
   transport: fetchTransport({ url: "/api/rpc" }),
-  contractVersion: "10-nextjs",
 });
 
 export type AppClient = typeof client;

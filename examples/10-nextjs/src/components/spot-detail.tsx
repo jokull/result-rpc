@@ -1,10 +1,5 @@
 "use client";
-/**
- * Detail view for one spot. The [id] page prefetched this exact query on
- * the server, so the first paint is "success". If the same spot was liked
- * from the feed earlier, this view already shows the bumped count — entity
- * patching crossed the query boundary before this component ever fetched.
- */
+// The server sends either the spot or its declared not-found error on the first paint.
 import { useResultMutation, useResultQuery } from "result-rpc/react";
 import Link from "next/link";
 import { client } from "../client";

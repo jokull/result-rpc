@@ -19,7 +19,7 @@ import {
   overviewContract,
   spotByIdContract,
 } from "./contract";
-import { db, spots, type Db } from "./db";
+import { getDb, spots, type Db } from "./db";
 
 export interface AppContext {
   db: Db;
@@ -125,7 +125,7 @@ export const router = server.router({
   stats: { overview },
 });
 
-export const createContext = (): AppContext => ({ db });
+export const createContext = (): AppContext => ({ db: getDb() });
 
 /**
  * Mounted at /api/rpc by app/api/rpc/route.ts.
@@ -139,5 +139,4 @@ export const rpcHandler = createFetchHandler({
   router,
   createContext,
   endpoint: "/api/rpc",
-  contractVersion: "10-nextjs",
 });

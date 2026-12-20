@@ -1,10 +1,5 @@
 "use client";
-/**
- * The paginated feed. On the first paint after SSR this renders the
- * server-prefetched rows straight from the hydrated cache — state is
- * "success" immediately, no skeleton flash. The skeleton only appears on
- * a client-side navigation nothing prefetched.
- */
+// Each section receives its own server snapshot before the first client read.
 import { useState } from "react";
 import { useResultMutation, useResultPaginatedQuery, useResultQuery } from "result-rpc/react";
 import Link from "next/link";

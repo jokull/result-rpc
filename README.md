@@ -113,6 +113,23 @@ Browser code imports the shared contract, never the implemented server router.
 That boundary keeps handlers, database drivers, secrets, and server-only error
 graphs out of client bundles.
 
+## Stream independent queries
+
+The [Next.js example](https://github.com/jokull/result-rpc/tree/main/examples/10-nextjs) starts both reads before rendering the page.
+
+```ts
+const feed = runtime.loadPaginated(serverClient.spots.feed, {});
+const stats = runtime.load(serverClient.stats.overview, {});
+```
+
+Each Suspense boundary awaits its own snapshot, `feed.dehydrate()` or
+`stats.dehydrate()`. A slow aggregate no longer holds up the feed. For a
+redirect or a 404, inspect `await load.result` in the loader first.
+
+[Alex (@KATT)](https://github.com/KATT)'s [raf-query](https://github.com/KATT/raf-query)
+inspired this pattern. His [raf-effect-atom](https://raf-effect-atom.katt.dev/docs/credits)
+also uses typed error boundaries.
+
 ## Documentation
 
 - [Coding-agent start and canonical skill](https://result-rpc.com/start/agents/)
@@ -136,9 +153,11 @@ behind them ship with the package: [ARCHITECTURE.md](ARCHITECTURE.md) and
 
 ## Status
 
-`0.5.0` is published with npm provenance. The project is pre-1.0, so its API
-may still change between minor releases. [CHANGELOG.md](CHANGELOG.md) records
-what changed; [RELEASING.md](RELEASING.md) documents the release and
-verification process.
+Upgrading to `0.6.0` requires Node.js 22.18.0 or newer. Route names must be
+nonempty and cannot contain dots. Replace `{ "posts.list": list }` with
+`{ posts: { list } }` to keep the same wire path.
+
+Minor releases may change the API before 1.0. See the
+[changelog](CHANGELOG.md) and [release process](RELEASING.md).
 
 MIT

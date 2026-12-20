@@ -34,7 +34,7 @@ bun run examples/07-tracker/serve.ts   # 07 also runs in a real browser
 | [07-tracker](#07-tracker)                | a real app, end to end                 | built _blind_ from the docs; its friction log drove library fixes   |
 | [08-bookings](#08-bookings)              | entities on a real database            | Drizzle 1.0; one rename patches 4 surfaces across 2 paginated feeds |
 | [09-waku](#framework-examples)           | server rendering on Waku (RSC)         | first paint from the server at **zero** client requests             |
-| [10-nextjs](#framework-examples)         | server rendering on Next.js App Router | same app, same proof, `app/api/rpc/route.ts`                        |
+| [10-nextjs](#framework-examples)         | server rendering on Next.js App Router | stream the feed and stats independently with `runtime.load`         |
 | [11-tanstack-start](#framework-examples) | server rendering without RSC           | prefetch in a **loader**; the isomorphic-loader hazard, named       |
 
 ## 01-hello

@@ -1,9 +1,4 @@
-/**
- * Shimmer skeletons — shared component (no hooks, no browser APIs), usable
- * from both server and client components. Visible only when a query is
- * genuinely pending, i.e. a client-side navigation the server didn't
- * prefetch; the hydrated first paint never shows these.
- */
+// Shared between the server Suspense boundaries and pending reads in the browser.
 export const SkeletonRow = () => (
   <li className="card skeleton-card" aria-hidden>
     <div className="skeleton-line w-40" />

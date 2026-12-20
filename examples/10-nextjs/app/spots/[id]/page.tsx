@@ -13,14 +13,12 @@ export const dynamic = "force-dynamic";
 export default async function SpotPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { runtime, serverClient } = getServerRuntime();
-  // The prefetch settles to a Result; a `spot/not-found` failure is fine to
-  // ignore here. `dehydrate()` only carries SUCCESSFUL queries, so an unknown
-  // id renders the skeleton and the client re-fetches to get the error —
-  // failures are deliberately not cached across the boundary.
-  await runtime.prefetch(serverClient.spots.byId, { id });
+  // An unknown ID hydrates as a declared spot/not-found failure. The
+  // detail component renders the same error on the server and in the browser.
+  const spot = runtime.load(serverClient.spots.byId, { id });
 
   return (
-    <ResultRpcHydrationBoundary state={runtime.dehydrate()}>
+    <ResultRpcHydrationBoundary state={await spot.dehydrate()}>
       <SpotDetail id={id} />
     </ResultRpcHydrationBoundary>
   );

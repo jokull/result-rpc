@@ -142,6 +142,8 @@ concurrent `fetch`, and failed-refresh `previous`.
 
 ## Prefetching
 
+For a [streamed section](/guides/rsc/), start `runtime.loadPaginated(client.feed, { q })` in the loader. The result contains rows. Its `dehydrate()` snapshot keeps the next cursor so the browser can continue the list.
+
 `runtime.prefetchPaginated(client.feed, { q })` warms the first page — use it
 in a router loader or during SSR, exactly like `prefetch` for unary queries.
 Hydrated pages are normalized through the row codec on the way in, so their

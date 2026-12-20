@@ -1,12 +1,10 @@
 # 10-nextjs — result-rpc kitchen sink on the Next.js 16 App Router
 
-The same app as [`09-waku`](../09-waku), on a different framework — diff the
-two `src/` trees and the only differences are the framework glue. A real,
-runnable Next.js app (`next@16.2.12`, App Router, Turbopack, React 19) that
-exercises the whole result-rpc surface end to end: cursor-paginated feed,
-dynamic detail segment, entity-patching mutations, a `tryDb` constraint path, a
-one-off aggregate kept fresh via `.affects()`, RSC prefetch + hydration with
-zero loading flash, and a grep-proven client boundary.
+The feed and stats start together and stream through separate Suspense
+boundaries. The detail page sends a spot or its declared not-found error.
+The browser uses the hydrated rows for pagination and optimistic updates.
+
+Run `pnpm build` at the repo root first. Then, in `examples/10-nextjs`,
 
 ```bash
 pnpm install --ignore-workspace   # own node_modules; builds better-sqlite3
@@ -18,36 +16,13 @@ The app: a feed of 30 seeded Japan travel spots (better-sqlite3 + Drizzle 1.0),
 likeable rows, an "add spot" form with a UNIQUE(name) constraint, stats tiles,
 and `/spots/spot-NN` detail pages.
 
-## What is shared with 09-waku, verbatim
-
-`src/schema.ts`, `src/errors.ts`, `src/models.ts`, `src/db.ts`,
-`src/contract.ts`, `src/server.ts`, `src/client.ts`,
-`src/components/skeleton.tsx`, `app/globals.css`. Framework-specific bits are
-only: the `app/` tree, `src/rsc.ts`'s import path, `next/link` instead of
-`waku`'s `Link`, and the endpoint strings.
-
 ## The integration recipe
 
 ### 1. Depending on the workspace build
 
-`"result-rpc": "file:../.."` in `package.json`. pnpm packs the package the way
-`npm publish` would (honouring `files`) into its store and links the peer deps
-from THIS example, so:
-
-- every subpath import goes through the real `exports` map — this example is a
-  live test that `./query`, `./react`, `./server`, `./client`, `./drizzle` are
-  all correctly published;
-- exactly ONE React resolves (pnpm links `react@19.2.4` from the example into
-  the packed copy — verified: `dist/react/index.js` does not reach the repo
-  root's `node_modules/react`).
-
-The one catch: the packed copy is a **snapshot taken at install time**. After
-`pnpm build` at the repo root, re-run `pnpm install --ignore-workspace` here
-(or `pnpm rebuild`/`pnpm install --force`) or you are testing stale `dist`.
-
-No `transpilePackages`, no webpack/turbopack aliases for the library. `dist` is
-plain ESM and `dist/react/index.js` already carries `"use client"`, which is
-all Next needs.
+The example uses Next 16.3.8, React 19.3 and the package at `file:../..`.
+The local dependency uses the published export map. After rebuilding the
+library, reinstall in this directory to refresh the packed copy.
 
 ### 2. Mounting the RPC handler — and the endpoint mismatch
 
@@ -75,79 +50,45 @@ fetchTransport({ url: "/api/rpc" })
 Leave either at the default and every call fails. (09-waku needs neither line —
 Waku's `_api/rpc.ts` lands on `/rpc` exactly.)
 
-### 3. Per-request runtime with `cache()`
+### 3. One runtime per render
 
 ```ts
 // src/rsc.ts
 export const getServerRuntime = cache(() => {
   const serverClient = createServerClient(router, { context: createContext() });
-  return { runtime: createQueryRuntime({ client: serverClient }), serverClient };
+  const runtime = createQueryRuntime({ client: serverClient });
+  cacheSignal()?.addEventListener("abort", runtime.clear, { once: true });
+  return { runtime, serverClient };
 });
 ```
 
-React's `cache()` memoizes per request, so the layout, the page, and any nested
-server component share one runtime; prefetches accumulate and each boundary
-dehydrates what has landed.
+The direct server client, HTTP handler and browser client derive their
+contract version from the same procedures. If you supply `contractVersion`
+yourself, use the same value in all three places or the browser will skip
+the server snapshot.
 
-### 4. The two-entry rule (`result-rpc/query` vs `result-rpc/react`)
+### 4. Start both reads before rendering
 
-This is the part that is easy to get wrong, and Next enforces it loudly:
-
-- **`result-rpc/query`** is react-free and has no directive. Server-only
-  modules (`src/rsc.ts`) import `createQueryRuntime` from here, because that
-  function must actually _execute_ in the react-server environment — and a
-  react-server environment refuses to evaluate a `"use client"` module.
-- **`result-rpc/react`** ships `"use client"`. Client components import the
-  hooks and `ResultRpcProvider` from it. A **server component may import
-  `ResultRpcHydrationBoundary` from it** — `app/page.tsx` and
-  `app/spots/[id]/page.tsx` both do. The bundler turns it into a client
-  reference instead of executing it. That is the boundary working as designed,
-  not a leak.
-
-Rule of thumb: _call_ nothing from `result-rpc/react` on the server; _rendering_
-its components from the server is fine.
-
-### 5. Prefetch + hydrate
-
-```tsx
-// app/page.tsx (async server component)
+```ts
 const { runtime, serverClient } = getServerRuntime();
-await Promise.all([
-  runtime.prefetchPaginated(serverClient.spots.feed, {}),
-  runtime.prefetch(serverClient.stats.overview, {}),
-]);
-return (
-  <ResultRpcHydrationBoundary state={runtime.dehydrate()}>
-    <StatsBar />
-    <AddSpotForm />
-    <Feed />
-  </ResultRpcHydrationBoundary>
-);
+const feed = runtime.loadPaginated(serverClient.spots.feed, {});
+const stats = runtime.load(serverClient.stats.overview, {});
 ```
 
-`dehydrate()` returns `{ v, serializer, payload }` — a plain object with a
-string payload, so it crosses the RSC boundary as an ordinary prop with no
-special serializer. `app/layout.tsx` (server) renders the `'use client'`
-`Providers` holding the one `ResultRpcProvider`; every boundary merges into it.
+In [app/page.tsx](app/page.tsx), each async `Section` awaits the snapshot
+for its query inside a Suspense boundary. The form can render while both
+queries run. `feed.dehydrate()` carries the rows and next cursor.
+`stats.dehydrate()` carries the aggregate.
 
-Client components set `staleTime: 60_000`, so the hydrated data is trusted and
-the first mount makes **zero** requests.
+Use `result-rpc/query` to create the runtime on the server. Render
+`ResultRpcHydrationBoundary` from `result-rpc/react` with the settled
+snapshot. Both boundaries merge into the provider in `app/layout.tsx`.
+Client components set `staleTime: 60_000` so the browser skips an
+immediate refetch. That applies to a declared `spot/not-found` too.
 
-Two Next-flavoured details:
+## Browser verification
 
-- `export const dynamic = "force-dynamic"` on both pages and the route handler
-  — they read sqlite per request.
-- `loading.tsx` at both segments renders the shimmer skeletons while the
-  server component's prefetch is in flight. The _client_ skeletons in
-  `feed.tsx`/`spot-detail.tsx` are then essentially dead code on a prefetched
-  paint — which is the point.
-- `dehydrate()` only carries **successful** queries. `/spots/does-not-exist`
-  therefore renders the skeleton and the client fetches once to surface
-  `spot/not-found`; failures are deliberately not cached across the boundary.
-
-## Browser verification (agent-browser, Chrome, 1200×950)
-
-Against `next dev` on a freshly seeded database:
+On a freshly seeded database:
 
 | Check                                                  | Result                                                                                                                          |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -155,9 +96,10 @@ Against `next dev` on a freshly seeded database:
 | "Load more"                                            | rows 8 → 16, meta `16 spots loaded · 2 pages`, **exactly 1** new `/api/rpc` call                                                |
 | Like row 1                                             | `♥ 0 → ♥ 1` patched in place; row count stays 16 (no list refetch); "total likes" tile `331 → 332` via `.affects()`             |
 | Client-side nav to `/spots/spot-01`                    | detail renders `♥ 1` with **0** further calls — the entity patch crossed the query boundary before the detail view ever fetched |
+| Cold load `/spots/does-not-exist`                      | Shows the missing ID with **0** client calls                                                                                    |
 | Cold load `/spots/spot-05`                             | renders server-prefetched, **0** client calls                                                                                   |
 | `tryDb` + UNIQUE                                       | duplicate name → `spot/name-taken` → `"Fushimi Inari at dawn" already exists`                                                   |
-| Insert a fresh name                                    | succeeds; `.affects(feedContract)` invalidates the whole list (window resets to page one) and the spots tile goes `30 → 31`     |
+| Insert a fresh name                                    | `.affects(feedContract)` refreshes the list and the spots tile goes `30 → 31`                                                   |
 
 Screenshots in `./screenshots/`: `01-home-prefetched.png`, `02-load-more.png`,
 `03-like-patched.png`, `04-detail.png`, `05-add-spot-conflict.png`,

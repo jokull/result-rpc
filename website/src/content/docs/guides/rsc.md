@@ -3,66 +3,113 @@ title: "React Server Components"
 description: "Prefetch on the server, hydrate into the client cache — no loading flash, no waterfall, and server-rendered rows a client mutation still patches by identity."
 ---
 
-result-rpc renders on the server the way it renders anywhere: prefetch queries
-into a runtime, dehydrate that runtime to a plain serializable value, and let a
-client boundary merge it. The payoff is the full one — not just a filled cache,
-but **entities that are indexed on hydrate**, so a client mutation patches a
-server-rendered row in place with no refetch.
+Start the queries a route needs in its loader or page. Each section can
+then stream as soon as its own data arrives. The browser gets the same
+[entities](/concepts/entities/) and declared errors it would have received
+from the RPC endpoint.
 
-## The shape
+## One runtime per request
 
-Three steps, each a value crossing one boundary:
-
-1. **Server**: a per-request runtime over an in-process server client prefetches
-   queries.
-2. **Boundary**: `runtime.dehydrate()` returns `{ v, serializer, contract, payload }` — a
-   plain object with a string payload, so it crosses the RSC server→client
-   boundary as an ordinary prop.
-3. **Client**: `<ResultRpcHydrationBoundary state={...}>` merges it into the one
-   client runtime, during render, before the first paint reads the cache.
+Use the direct server client to run procedures in process. React's `cache()`
+shares the runtime across Server Components for one request. With React 19.2
+or newer, [`cacheSignal()`](https://react.dev/reference/react/cacheSignal)
+lets you cancel pending reads when the render ends.
 
 ```tsx
-// app/rsc.ts — one runtime per request, shared by every server component
-import { cache } from "react";
+// app/rsc.ts
+import { cache, cacheSignal } from "react";
 import { createServerClient } from "result-rpc/server";
-import { createQueryRuntime } from "result-rpc/query"; // ← react-free entry
-import { appRouter } from "@app/server"; // server-only module
+import { createQueryRuntime } from "result-rpc/query";
+import { appRouter, buildContext } from "@app/server";
 
 export const getServerRpc = cache(() => {
   const client = createServerClient(appRouter, { context: buildContext() });
-  return { client, runtime: createQueryRuntime({ client }) };
+  const runtime = createQueryRuntime({ client });
+  cacheSignal()?.addEventListener("abort", runtime.clear, { once: true });
+  return { client, runtime };
 });
 ```
 
-> **Two entries: `result-rpc/query` on the server, `result-rpc/react` in
-> components.** `result-rpc/react` is marked `"use client"`. Rendering its
-> **components** from a server component is fine and expected —
-> `<ResultRpcHydrationBoundary>` below is imported straight into a server
-> component, and the bundler turns it into a client reference rather than
-> executing it on the server. That is the boundary working as designed.
->
-> The cache runtime has no React dependency, so it ships as its own entry.
-> `createQueryRuntime` is intentionally **not exported** from
-> `result-rpc/react`: importing it from a `"use client"` entry can compile yet
-> fail when a React server evaluates the call. Import it and its types from
-> **`result-rpc/query`** in server code, where the mistake is caught at the
-> module boundary instead of on a production request.
+Use `result-rpc/query` for the runtime. The `result-rpc/react` entry carries
+`"use client"`. A Server Component can render a component from that entry,
+such as `ResultRpcHydrationBoundary`.
 
-`cache()` (React's per-request memo) means every server component in one request
-shares a runtime — prefetches accumulate, and you dehydrate once at the boundary.
+## Stream each section as it settles
+
+The [Next.js example](https://github.com/jokull/result-rpc/tree/main/examples/10-nextjs)
+starts the feed and stats in the page. If the stats take two seconds, the
+feed can still arrive in the first chunk.
 
 ```tsx
-// app/users/[id]/page.tsx — a server component
+import { Suspense, type ReactNode } from "react";
+import type { DehydratedQueryRuntime } from "result-rpc/query";
+import { ResultRpcHydrationBoundary } from "result-rpc/react";
+import { getServerRpc } from "@app/rsc";
+import { Feed, StatsBar } from "./sections";
+
+async function Section({
+  state,
+  children,
+}: {
+  state: Promise<DehydratedQueryRuntime>;
+  children: ReactNode;
+}) {
+  return <ResultRpcHydrationBoundary state={await state}>{children}</ResultRpcHydrationBoundary>;
+}
+
+export default function Page() {
+  const { client, runtime } = getServerRpc();
+  const feed = runtime.loadPaginated(client.spots.feed, {});
+  const stats = runtime.load(client.stats.overview, {});
+  return (
+    <>
+      <Suspense fallback="Loading stats…">
+        <Section state={stats.dehydrate()}>
+          <StatsBar />
+        </Section>
+      </Suspense>
+      <Suspense fallback="Loading feed…">
+        <Section state={feed.dehydrate()}>
+          <Feed />
+        </Section>
+      </Suspense>
+    </>
+  );
+}
+```
+
+Concurrent loads of the same key share one request. The first call supplies
+the fetch options. Each load captures its query when it settles. Calling
+`dehydrate()` on it returns a promise for that snapshot, excluding other
+reads made on the server. Only pass the resolved snapshot across the client
+boundary. It contains `{ v, serializer, contract, payload }`.
+
+To make a routing decision, inspect `await load.result` before returning the
+page. A paginated load returns the rows and keeps the cursors in the snapshot.
+For a page that sends the whole cache at once, `await runtime.prefetch(...)`
+and `runtime.dehydrate()` still work.
+
+[Alex (@KATT)](https://github.com/KATT)'s
+[raf-query loaders](https://github.com/KATT/raf-query/pull/230) inspired this
+API. His [raf-effect-atom](https://github.com/KATT/raf-effect-atom)
+uses the React request lifetime to clean up server work.
+
+## Read a declared error on the first paint
+
+A missing user can render the same way on the server and in the browser.
+
+```tsx
 import { getServerRpc } from "@app/rsc";
 import { ResultRpcHydrationBoundary } from "result-rpc/react";
-import { UserDetail } from "./user-detail"; // a client component
+import { UserDetail } from "./user-detail";
 
-export default async function Page({ params }: { params: { id: string } }) {
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { client, runtime } = getServerRpc();
-  await runtime.prefetch(client.users.get, { id: params.id });
+  const { id } = await params;
+  const user = runtime.load(client.users.get, { id });
   return (
-    <ResultRpcHydrationBoundary state={runtime.dehydrate()}>
-      <UserDetail id={params.id} />
+    <ResultRpcHydrationBoundary state={await user.dehydrate()}>
+      <UserDetail id={id} />
     </ResultRpcHydrationBoundary>
   );
 }
@@ -75,9 +122,15 @@ import { useResultQuery } from "result-rpc/react";
 import { client } from "@app/client";
 
 export function UserDetail({ id }: { id: string }) {
-  // Already `success` on first paint — the server prefetched it.
   const user = useResultQuery(client.users.get, { id }, { staleTime: 60_000 });
-  if (user.state !== "success") return <UserSkeleton />;
+  if (user.state === "pending") return <UserSkeleton />;
+  if (user.state === "failure") {
+    return user.error._tag === "user/not-found" ? (
+      <p>User not found</p>
+    ) : (
+      <p>Could not load user</p>
+    );
+  }
   return <h1>{user.value.name}</h1>;
 }
 ```
@@ -100,10 +153,9 @@ for the canonical distinction.
 
 ## Nested boundaries merge
 
-Unlike the provider's one-shot `hydrate` prop, boundaries are **nestable** — the
-App Router idiom. Each route segment's server component prefetches only what it
-owns and renders its own boundary; every payload merges into the one client
-runtime:
+Each route segment can render its own boundary. New keys merge before the
+children render. Keys with existing readers merge after React commits, so a
+sibling never gets an update during render.
 
 ```tsx
 <ResultRpcHydrationBoundary state={layoutRuntime.dehydrate()}>
@@ -246,7 +298,7 @@ return <UserDetail initialUser={result.value} />;
 ```
 
 When the browser needs the full Result API, let the result-rpc client make the
-call or use `runtime.dehydrate()` for successful query data. The library promises
+call or use `runtime.dehydrate()` for successes and declared failures. The library promises
 faithful runtime behavior across its own wire, not arbitrary serialization.
 
 ## Per-framework mounting

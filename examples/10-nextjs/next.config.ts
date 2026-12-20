@@ -4,7 +4,7 @@ import type { NextConfig } from "next";
  * The example depends on the WORKSPACE BUILD of result-rpc via
  * `"result-rpc": "file:../.."` in package.json — pnpm packs the real
  * `files`/`exports` of the published package into the store, so every import
- * here (`result-rpc/query`, `/react`, `/server`, `/client`, `/drizzle`)
+ * here (`result-rpc/query`, `/react`, `/server`, `/client`)
  * resolves through the same `exports` map an npm consumer gets. No aliases,
  * no `transpilePackages`: dist is already plain ESM with a `'use client'`
  * directive on the react entry, which is exactly what Next wants.
