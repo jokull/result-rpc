@@ -20,6 +20,7 @@ import {
   type UnaryProcedureCapability,
 } from "../procedure-capability.js";
 import { procedureDeclaration, type ProcedureDeclaration } from "../procedure-declaration.js";
+import { assertPathSegment, implementedContract } from "../router-identity.js";
 import type {
   AffectsEntry,
   AnyProcedureContract,
@@ -1138,6 +1139,7 @@ export class ProcedureImplementer<TContractTypes extends AnyProcedureTypes, TCon
       _kind: "procedure" as const,
       _def: Object.freeze({
         ...definition,
+        [implementedContract]: this.contract,
         kind,
         middlewares: this.middlewares,
         handler,
@@ -1297,6 +1299,7 @@ const createRouter = <TRootContext, const TRecord extends RouterRecord>(
     "_kind" in value && (value._kind === "procedure" || value._kind === "subscription-procedure");
   const visit = (node: RouterRecord, prefix: readonly string[]) => {
     for (const [key, value] of Object.entries(node)) {
+      assertPathSegment(key);
       const path = [...prefix, key];
       if (isProcedure(value)) procedures.set(path.join("."), value);
       else visit(value, path);
@@ -1321,6 +1324,7 @@ const createRouterContract = <TRootContext, const TRecord extends ContractRouter
   ): value is AnyProcedureContract => "_kind" in value && value._kind === "procedure-contract";
   const visit = (node: ContractRouterRecord, prefix: readonly string[]) => {
     for (const [key, value] of Object.entries(node)) {
+      assertPathSegment(key);
       const path = [...prefix, key];
       if (isProcedureContract(value)) procedures.set(path.join("."), value);
       else visit(value, path);
@@ -1728,8 +1732,9 @@ export async function* executeSubscription(
     yield internalFailure("handler", cause, options);
     return;
   }
+  let closing: Promise<void> | undefined;
   const closeInner = () => {
-    void closeIterator(inner).catch(() => undefined);
+    closing ??= closeIterator(inner).catch(() => undefined);
   };
   if (options.signal) {
     if (options.signal.aborted) closeInner();
@@ -1783,6 +1788,7 @@ export async function* executeSubscription(
   } finally {
     options.signal?.removeEventListener("abort", closeInner);
     closeInner();
+    await closing;
   }
 }
 

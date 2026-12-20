@@ -28,6 +28,8 @@ export type ServerBoundaryError =
 export interface ServerCallOptions {
   /** Passed through to the handler as its caller-lifetime signal. */
   readonly signal?: AbortSignal;
+  /** Resume a subscription that declared a resumable event ID. */
+  readonly lastEventId?: string;
 }
 
 export type ServerCallArgs<TInput> = ClientCallArgs<TInput, ServerCallOptions>;
@@ -99,7 +101,12 @@ export const createServerClient = <TRouter extends AnyRouter>(
     const fn = (...args: [unknown?, ServerCallOptions?]) => {
       const input = normalizeClientCallInput(args);
       return procedure._kind === "subscription-procedure"
-        ? executeSubscription(procedure, input, executionOptions(path, args[1]))
+        ? executeSubscription(procedure, input, {
+            ...executionOptions(path, args[1]),
+            ...(procedure._def.resumable && args[1]?.lastEventId !== undefined
+              ? { lastEventId: args[1].lastEventId }
+              : {}),
+          })
         : executeProcedure(procedure, input, executionOptions(path, args[1]));
     };
     Object.defineProperty(fn, "$kind", { value: procedure._def.kind, enumerable: true });

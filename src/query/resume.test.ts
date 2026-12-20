@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { err, error, ok, wire } from "../index.js";
 import { createFixtureClient } from "../testing/index.js";
 import { fetchTransport } from "../client/transport.js";
-import { createFetchHandler } from "../server/index.js";
+import { createFetchHandler, createServerClient } from "../server/index.js";
 import { rpc } from "../server/contract.js";
 import { createQueryRuntime, type SubscriptionState } from "./runtime.js";
 
@@ -68,7 +68,7 @@ const boot = (resumable: boolean) => {
         handler(new Request(input, init))) as typeof globalThis.fetch,
     }),
   });
-  return { client, seen, connections: () => connections };
+  return { client, router, seen, connections: () => connections };
 };
 
 const collect = async (resumable: boolean) => {
@@ -93,6 +93,20 @@ const collect = async (resumable: boolean) => {
 };
 
 describe("resumable subscriptions", () => {
+  test("direct server callers can resume only a resumable subscription", async () => {
+    for (const resumable of [true, false]) {
+      const { router, seen } = boot(resumable);
+      const direct = createServerClient(router, { context: {} });
+      const events = direct.feed({ room: "r1" }, { lastEventId: "e3" });
+      for await (const result of events) {
+        if (!result.isOk()) throw result.error;
+        expect(result.value.id).toBe(resumable ? "e4" : "e1");
+        break;
+      }
+      expect(seen).toEqual([resumable ? "e3" : undefined]);
+    }
+  });
+
   test("a reconnect resumes after the last observed event", async () => {
     const { bodies, seen } = await collect(true);
     // First connect has no resume point; the reconnect carries e2, the last

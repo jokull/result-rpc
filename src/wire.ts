@@ -673,7 +673,12 @@ function processRecord<TInput, TEncoded extends WireValue>(
   if (!isPlainObject(value)) return failure("Expected a plain object record");
   const output: Record<string, unknown> = Object.create(null);
   const issues: CodecIssue[] = [];
-  for (const [key, entry] of Object.entries(value)) {
+  // Records have no declared field order. Encode them deterministically so
+  // equivalent inputs address one cache entry on the server and the client.
+  const keys = Object.keys(value);
+  if (direction === "encode") keys.sort();
+  for (const key of keys) {
+    const entry = value[key];
     // The encode overload admitted Record<string, TInput>; the shared
     // encode/decode implementation intentionally erased that branch.
     const result = direction === "encode" ? codec.encode(entry as TInput) : codec.decode(entry);

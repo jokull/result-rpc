@@ -1,6 +1,8 @@
 import type { AnyPublicErrorDefinition } from "../error.js";
 import { effectiveContractVersion, type EffectiveContractVersion } from "../contract-digest.js";
 import type { EntityCacheKey } from "../model.js";
+import { DEFAULT_MAX_WIRE_BYTES, serialize } from "../serializer.js";
+import { encodeProcedureInput } from "../wire.js";
 import type { DehydratedQueryRuntime } from "../query/runtime.js";
 import { createProcedureClientErrorRegistry } from "./base-client.js";
 import type {
@@ -117,6 +119,31 @@ export function getProcedureClientMetadata(value: Function): ProcedureClientMeta
 export function getProcedureClientMetadata(value: Function): ProcedureClientMetadata | undefined {
   return procedureClientMetadata.get(value);
 }
+
+/** The cache and React compare encoded inputs. All pages of a list share a key. */
+export const procedureInputKey = (procedure: Function, input: unknown): string => {
+  const metadata = getProcedureClientMetadata(procedure);
+  if (!metadata) throw new TypeError("Expected a registered procedure");
+  const {
+    path,
+    procedure: { _def: definition },
+  } = metadata;
+  const encoded = encodeProcedureInput(
+    definition.input,
+    definition.pagination ? { list: input, cursor: null } : input,
+  );
+  if (!encoded.ok) throw new TypeError(`Invalid query input for ${path}`);
+  let value: unknown = encoded.value;
+  if (definition.pagination) {
+    if (value === null || typeof value !== "object" || !("list" in value)) {
+      throw new TypeError(`Invalid paginated input shape for ${path}`);
+    }
+    value = value.list;
+  }
+  const serialized = serialize(value, { maxBytes: DEFAULT_MAX_WIRE_BYTES });
+  if (!serialized.ok) throw new TypeError(`Input for ${path} is not serializable`);
+  return serialized.value;
+};
 
 export const getClientIdentity = (value: unknown): object | undefined =>
   (typeof value === "object" && value !== null) || typeof value === "function"

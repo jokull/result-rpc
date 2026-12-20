@@ -1530,6 +1530,7 @@ export type ServerCallArgs<TInput> = ClientCallArgs<TInput, ServerCallOptions>;
 
 // @public (undocumented)
 export interface ServerCallOptions {
+    readonly lastEventId?: string;
     readonly signal?: AbortSignal;
 }
 

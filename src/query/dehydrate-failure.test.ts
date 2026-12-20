@@ -73,6 +73,7 @@ describe("dehydrating a declared domain failure", () => {
     browser.hydrate(payload);
     const observer = browser.observe(browserClient.byId, { id: "missing" }, { staleTime: 60_000 });
 
+    const stop = observer.subscribe(() => {});
     const state = observer.getCurrentState();
     expect(state.state).toBe("failure");
     expect(state.error?._tag).toBe("theme/not-found");
@@ -82,6 +83,7 @@ describe("dehydrating a declared domain failure", () => {
     expect(NotFound.is(state.error)).toBe(true);
     if (NotFound.is(state.error)) expect(state.error.data.themeId).toBe("missing");
 
+    stop();
     observer.destroy();
     browser.clear();
     runtime.clear();

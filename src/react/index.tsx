@@ -36,7 +36,6 @@ import {
   type AmbientClaim,
   type SuspenseClaimLease,
 } from "./claims.js";
-import { serialize } from "../serializer.js";
 import { bindLayerShell, type LayerShellFactory } from "./shell.js";
 import type {
   PaginatedClientItem,
@@ -64,7 +63,7 @@ import type {
 } from "../query/runtime.js";
 
 import { createQueryRuntime } from "../query/runtime.js";
-import { stagedHydrateOf } from "../client/client-metadata.js";
+import { procedureInputKey, stagedHydrateOf } from "../client/client-metadata.js";
 import { shouldRetryMutation } from "../query/mutation-retry.js";
 export { SERIALIZER_VERSION, toResult } from "../query/runtime.js";
 export type {
@@ -340,23 +339,13 @@ export type ResultRpcProviderProps<TClient extends object = object> = (
 const useProvidedRuntime = <TClient extends object>(
   props: ResultRpcProviderProps<TClient>,
 ): QueryRuntime<TClient> => {
-  // Deliberately a ref, not useMemo. `createQueryRuntime` mounts a QueryClient,
-  // which registers listeners on the global focus/online managers — so building
-  // one is a side effect, not a computation. A useMemo factory is re-invoked on
-  // Strict Mode's replayed render and may be dropped and recomputed at any
-  // time, either of which strands a mounted client that cleanup can no longer
-  // reach. Keyed on the client so a genuinely new client still gets a new
-  // runtime, with the old one released by the cleanup effect below.
-  const ownedRef = useRef<
-    { readonly client: unknown; readonly runtime: QueryRuntime<TClient> } | undefined
-  >(undefined);
-  if (props.runtime === undefined && ownedRef.current?.client !== props.client) {
-    ownedRef.current = {
-      client: props.client,
-      runtime: createQueryRuntime({ client: props.client }),
-    };
-  }
-  const owned = props.runtime === undefined ? ownedRef.current?.runtime : undefined;
+  // Construction is inert. Only a committed observer or an active fetch
+  // attaches the runtime to query-core's global managers.
+  const { client } = props;
+  const owned = useMemo(
+    () => (client === undefined ? undefined : createQueryRuntime({ client })),
+    [client],
+  );
   useOwnedRuntimeCleanup(owned);
   const runtime = props.runtime ?? owned;
   if (runtime === undefined) throw new TypeError("ResultRpcProvider requires client or runtime");
@@ -707,8 +696,7 @@ export const useResultPaginatedQuery = <
   ProcedureClientError<TProcedureClient>
 > => {
   const runtime = useRuntime();
-  const inputKey = serialize(input);
-  if (!inputKey.ok) throw new TypeError("Paginated query input is not wire-serializable");
+  const inputKey = procedureInputKey(procedure, input);
   const queryOptionsRef = useRef(options);
   queryOptionsRef.current = options;
   const observer = useMemo(
@@ -724,7 +712,7 @@ export const useResultPaginatedQuery = <
       return runtime.observePaginated(procedure, input, dynamicOptions);
     },
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- input identity is represented by inputKey
-    [runtime, procedure, inputKey.value, options.enabled, options.staleTime, options.gcTime],
+    [runtime, procedure, inputKey, options.enabled, options.staleTime, options.gcTime],
   );
   const observerRef = useRef(observer);
   observerRef.current = observer;
@@ -950,8 +938,7 @@ export const useResultSubscription = <
     SubscriptionOptions<SubscriptionClientError<TProcedureClient>>
   >(rest, {});
   const runtime = useRuntime();
-  const encodedInput = serialize(input);
-  if (!encodedInput.ok) throw new TypeError("Subscription input is not wire-serializable");
+  const encodedInput = procedureInputKey(procedure, input);
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const observer = useMemo(() => {
@@ -965,7 +952,7 @@ export const useResultSubscription = <
     };
     return runtime.subscription(procedure, input, dynamicOptions);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- encoded input represents input identity; callbacks are current through optionsRef
-  }, [runtime, procedure, encodedInput.value]);
+  }, [runtime, procedure, encodedInput]);
   const observerRef = useRef(observer);
   observerRef.current = observer;
   const notifyClaim = useClaimNotifier(procedure);

@@ -204,7 +204,9 @@ export type ErrorInputOf<TDefinition> =
 
 const freezeWireValue = <T extends WireValue>(value: T, seen = new WeakSet<object>()): T => {
   if (value !== null && typeof value === "object") {
-    if (seen.has(value)) return value;
+    // Freezing a nonempty typed array throws. Like a Map's contents, its
+    // bytes remain mutable even when the surrounding object is frozen.
+    if (ArrayBuffer.isView(value) || seen.has(value)) return value;
     seen.add(value);
     Object.freeze(value);
     const children: unknown[] =

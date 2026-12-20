@@ -21,7 +21,8 @@ interface EventTargetLike {
 }
 
 const listeners = new Set<ConnectivityListener>();
-let online = typeof navigator === "undefined" || navigator.onLine !== false;
+const readOnline = () => typeof navigator === "undefined" || navigator.onLine !== false;
+let online = readOnline();
 let detach: (() => void) | undefined;
 
 const emit = (event: ConnectivityEvent) => {
@@ -61,7 +62,10 @@ const attach = () => {
  * never subscribe pay nothing.
  */
 export const subscribeConnectivity = (listener: ConnectivityListener): (() => void) => {
-  if (listeners.size === 0) attach();
+  if (listeners.size === 0) {
+    online = readOnline();
+    attach();
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -70,4 +74,4 @@ export const subscribeConnectivity = (listener: ConnectivityListener): (() => vo
 };
 
 /** The browser's current claim. A hint — it can lie "true", never trust it over outcomes. */
-export const getOnlineSnapshot = (): boolean => online;
+export const getOnlineSnapshot = (): boolean => (listeners.size === 0 ? readOnline() : online);

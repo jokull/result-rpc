@@ -85,16 +85,12 @@ const declaredErrorsToWire = (
           issues: [{ path: ["_tag"], message: "Unknown, private, or counterfeit error" }],
         };
       }
-      const encoded = definition.codec.encode(value.data as never);
-      if (!encoded.ok) {
-        return {
-          issues: toStandardIssues(encoded.issues).map((issue) => ({
-            ...issue,
-            path: ["data", ...(issue.path ?? [])],
-          })),
-        };
-      }
-      return { value: { _tag: value._tag, data: encoded.value } };
+      // The constructor stores the wire representation. Revalidate it as
+      // such so a codec with different application and wire types works too.
+      const canonical = definition.decode(value.toJSON());
+      return canonical.ok
+        ? { value: canonical.value.toJSON() }
+        : { issues: toStandardIssues(canonical.issues) };
     },
   },
 });

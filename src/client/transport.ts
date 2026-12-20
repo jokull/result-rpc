@@ -100,6 +100,9 @@ export interface BatchFetchTransportOptions extends FetchTransportOptions {
   readonly maxItems?: number;
 }
 
+// Reserve "offline" for a request we can prove never left the client.
+// Once fetch starts, even a failure reading the body may follow a committed
+// write. Neither navigator.onLine nor the order of browser events can tell.
 const browserIsOffline = (): boolean =>
   typeof navigator !== "undefined" && navigator.onLine === false;
 
@@ -132,6 +135,7 @@ export const fetchTransport = (options: FetchTransportOptions): ClientTransport 
   request: async (envelope, requestOptions = {}) => {
     const timeoutMs = requestOptions.timeoutMs ?? options.timeoutMs ?? 30_000;
     if (requestOptions.signal?.aborted) throw cancelled;
+    if (browserIsOffline()) return { ok: false, reason: "offline" };
 
     const timeoutController = new AbortController();
     const timeout = setTimeout(() => timeoutController.abort(), timeoutMs);
@@ -182,7 +186,6 @@ export const fetchTransport = (options: FetchTransportOptions): ClientTransport 
       if (timeoutController.signal.aborted) {
         return { ok: false, reason: "timeout", timeoutMs };
       }
-      if (browserIsOffline()) return { ok: false, reason: "offline" };
       return { ok: false, reason: "network" };
     } finally {
       clearTimeout(timeout);
@@ -191,6 +194,7 @@ export const fetchTransport = (options: FetchTransportOptions): ClientTransport 
   stream: async (envelope, requestOptions = {}) => {
     const timeoutMs = requestOptions.timeoutMs ?? options.timeoutMs ?? 30_000;
     if (requestOptions.signal?.aborted) throw cancelled;
+    if (browserIsOffline()) return { ok: false, reason: "offline" };
     const timeoutController = new AbortController();
     const timeout = setTimeout(() => timeoutController.abort(), timeoutMs);
     const signal = requestOptions.signal
@@ -221,7 +225,6 @@ export const fetchTransport = (options: FetchTransportOptions): ClientTransport 
       if (timeoutController.signal.aborted) {
         return { ok: false, reason: "timeout", timeoutMs };
       }
-      if (browserIsOffline()) return { ok: false, reason: "offline" };
       return { ok: false, reason: "network" };
     }
   },
@@ -256,6 +259,10 @@ export const batchFetchTransport = (options: BatchFetchTransportOptions): Client
       return false;
     });
     if (active.length === 0) return;
+    if (browserIsOffline()) {
+      for (const item of active) item.resolve({ ok: false, reason: "offline" });
+      return;
+    }
 
     const ids = active.map((_item, index) => `b${index}`);
     const envelope: BatchRequestEnvelope = {
@@ -354,9 +361,7 @@ export const batchFetchTransport = (options: BatchFetchTransportOptions): Client
     } catch {
       const outcome: TransportOutcome = timedOut
         ? { ok: false, reason: "timeout", timeoutMs }
-        : browserIsOffline()
-          ? { ok: false, reason: "offline" }
-          : { ok: false, reason: "network" };
+        : { ok: false, reason: "network" };
       for (const item of active) {
         if (item.options.signal?.aborted) item.reject(cancelled);
         else item.resolve(outcome);

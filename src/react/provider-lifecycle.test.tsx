@@ -1,12 +1,5 @@
-/**
- * An owned runtime is a side-effect-bearing instance: `createQueryRuntime`
- * mounts a QueryClient, which registers listeners on the module-global
- * focus/online managers. Creating one per render — or per Strict Mode replay —
- * pins that client and its whole cache forever.
- *
- * The listener counts are the observable proxy for "how many QueryClients are
- * currently mounted", which is why they are asserted rather than any internal.
- */
+// The module-global focus/online managers retain mounted clients. Verify
+// that only active consumers retain a client, even across render replays.
 import { describe, expect, test } from "bun:test";
 import { StrictMode } from "react";
 import { act, create } from "react-test-renderer";
@@ -16,7 +9,7 @@ import { createFixtureClient } from "../testing/index.js";
 import { fetchTransport } from "../client/transport.js";
 import { createFetchHandler } from "../server/index.js";
 import { rpc } from "../server/contract.js";
-import { ResultRpcProvider } from "./index.js";
+import { ResultRpcProvider, useResultQuery } from "./index.js";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -48,13 +41,18 @@ const sizeOf = (manager: unknown) =>
   (manager as { readonly listeners: ReadonlySet<unknown> }).listeners.size;
 const listeners = () => sizeOf(onlineManager) + sizeOf(focusManager);
 
-const mountAndUnmount = async (strict: boolean) => {
+function Consumer({ client }: { client: ReturnType<typeof boot> }) {
+  useResultQuery(client.ping, {}, { enabled: false });
+  return null;
+}
+
+const mountAndUnmount = async (strict: boolean, active = true) => {
   const client = boot();
   const before = listeners();
   let renderer: ReturnType<typeof create> | undefined;
   const tree = (
     <ResultRpcProvider client={client}>
-      <span>ready</span>
+      {active ? <Consumer client={client} /> : null}
     </ResultRpcProvider>
   );
   await act(async () => {
@@ -73,6 +71,12 @@ const mountAndUnmount = async (strict: boolean) => {
 };
 
 describe("provider-owned runtime lifecycle", () => {
+  test("an idle provider needs no global listeners", async () => {
+    const { before, mounted, after } = await mountAndUnmount(false, false);
+    expect(mounted).toBe(before);
+    expect(after).toBe(before);
+  });
+
   test("unmounting releases the runtime it created", async () => {
     const { before, mounted, after } = await mountAndUnmount(false);
     expect(mounted).toBeGreaterThan(before);

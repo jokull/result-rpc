@@ -11,6 +11,7 @@ import type {
   UnaryProcedureCapability,
 } from "./procedure-capability.js";
 import { procedureDeclaration, type ProcedureDeclaration } from "./procedure-declaration.js";
+import { assertPathSegment } from "./router-identity.js";
 import type {
   ContractRouterRecord,
   ContextCompatibleContractRecord,
@@ -192,6 +193,7 @@ const createContract = <TRootContext, const TRecord extends ContractRouterRecord
   ): value is AnyProcedureContract => "_kind" in value && value._kind === "procedure-contract";
   const visit = (node: ContractRouterRecord, prefix: readonly string[]) => {
     for (const [key, value] of Object.entries(node)) {
+      assertPathSegment(key);
       const path = [...prefix, key];
       if (isProcedureContract(value)) {
         procedures.set(path.join("."), value);

@@ -81,7 +81,15 @@ const streamProcedureResponse = (
   const encoder = new TextEncoder();
   let sequence = 0;
   let settled = false;
-  const detachCaller = () => callerSignal.removeEventListener("abort", abortLifetime);
+  // Both failure and cancellation can leave a generator parked at a yield.
+  // Abort upstream work before returning the iterator so its finally runs.
+  const finish = async () => {
+    if (settled) return;
+    settled = true;
+    callerSignal.removeEventListener("abort", abortLifetime);
+    abortLifetime();
+    await closeIterator(iterator);
+  };
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       if (settled) return;
@@ -93,13 +101,13 @@ const streamProcedureResponse = (
         let frame;
         let failureEvent: { readonly failure: AnyTaggedError; readonly status: number } | undefined;
         if (next.done) {
-          frame = { v: PROTOCOL_VERSION, seq: sequence++, done: true as const };
+          frame = { v: PROTOCOL_VERSION, seq: sequence, done: true as const };
         } else if (next.value.status === "ok") {
           const output = encodeUnknownWireValue(procedure._def.output, next.value.value);
           if (!output.ok) throw new TypeError("Unable to encode subscription output");
           frame = {
             v: PROTOCOL_VERSION,
-            seq: sequence++,
+            seq: sequence,
             done: false as const,
             response: { v: PROTOCOL_VERSION, status: "ok" as const, value: output.value },
           };
@@ -110,7 +118,7 @@ const streamProcedureResponse = (
           };
           frame = {
             v: PROTOCOL_VERSION,
-            seq: sequence++,
+            seq: sequence,
             done: false as const,
             response: {
               v: PROTOCOL_VERSION,
@@ -122,28 +130,22 @@ const streamProcedureResponse = (
         const encoded = serialize(frame, { maxBytes: DEFAULT_MAX_WIRE_BYTES });
         if (!encoded.ok) throw new TypeError("Unable to encode subscription frame");
         controller.enqueue(encoder.encode(`${encoded.value}\n`));
+        // A failed encode did not emit a frame. Its replacement uses this seq.
+        sequence++;
         if (failureEvent) onError?.(failureEvent.failure, failureEvent.status);
         if (next.done || next.value.status === "error") {
-          settled = true;
-          detachCaller();
-          // The generator is parked at its last `yield` and nothing will resume
-          // it, so returning it is the only thing that runs the handler's
-          // `finally` — a db cursor, a pub/sub unsubscribe, a lock. `cancel()`
-          // does the same for the client-disconnect path.
-          abortLifetime();
-          await closeIterator(iterator);
+          await finish();
           controller.close();
         }
       } catch (cause) {
         if (settled || lifetime.signal.aborted) return;
-        settled = true;
-        detachCaller();
+        await finish();
         const incidentId = `inc_${crypto.randomUUID()}`;
-        onInternalError?.({ incidentId, phase: "handler", cause, procedurePath: path });
+        onInternalError?.({ incidentId, phase: "output", cause, procedurePath: path });
         const failure = ServerInternal({ incidentId });
         const encoded = serialize({
           v: PROTOCOL_VERSION,
-          seq: sequence++,
+          seq: sequence,
           done: false,
           response: {
             v: PROTOCOL_VERSION,
@@ -158,13 +160,7 @@ const streamProcedureResponse = (
         controller.close();
       }
     },
-    async cancel() {
-      if (settled) return;
-      settled = true;
-      detachCaller();
-      abortLifetime();
-      await closeIterator(iterator);
-    },
+    cancel: finish,
   });
   return new Response(body, {
     status: 200,
