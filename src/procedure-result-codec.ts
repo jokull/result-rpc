@@ -18,7 +18,12 @@
  * result-rpc framework failures and never leak into application error unions.
  */
 import { Result as BetterResult, type ResultCodec, type StandardSchemaV1 } from "better-result";
-import { isTaggedError, type AnyPublicErrorDefinition, type EncodedTaggedError } from "./error.js";
+import {
+  isTaggedError,
+  type AnyPublicErrorDefinition,
+  type AnyPublicTaggedError,
+  type EncodedTaggedError,
+} from "./error.js";
 import type { ErrorDefinitionMap } from "./error-map.js";
 import type { AnyWireCodec, WireValue } from "./wire.js";
 
@@ -102,7 +107,7 @@ const declaredErrorsToWire = (
  */
 const declaredErrorsFromWire = (
   definitions: ReadonlyMap<string, AnyPublicErrorDefinition>,
-): StandardSchemaV1<unknown, unknown> => ({
+): StandardSchemaV1<unknown, AnyPublicTaggedError> => ({
   "~standard": {
     version: 1,
     vendor: "result-rpc",
@@ -133,7 +138,7 @@ export type ProcedureResultCodec = ResultCodec<
   StandardSchemaV1<unknown, WireValue>,
   StandardSchemaV1<unknown, EncodedTaggedError>,
   StandardSchemaV1<WireValue, unknown>,
-  StandardSchemaV1<unknown, unknown>
+  StandardSchemaV1<unknown, AnyPublicTaggedError>
 >;
 
 /**

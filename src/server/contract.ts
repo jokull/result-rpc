@@ -495,11 +495,14 @@ export class MiddlewareBuilder<TTypes extends AnyMiddlewareBuilderTypes> {
   ): Middleware<CompleteMiddlewareTypes<TTypes>> {
     // Audited middleware compile boundary: the fluent transitions above are
     // the sole writers of these maps and the associated source records.
+    // Erase the input after checking the handler's Result against the
+    // dispatcher's contract. Only the composition above knows that input.
+    const erased: (args: never) => ReturnType<ErasedMiddlewareHandler> = handler;
     return Object.freeze({
       _kind: "middleware" as const,
       ownDefinitions: this.ownDefinitions,
       definitions: this.definitions,
-      handler: handler as ErasedMiddlewareHandler,
+      handler: erased as ErasedMiddlewareHandler,
       requires: this.dependencies,
       writesHeaders: this.declaresHeaders,
     }) as Middleware<CompleteMiddlewareTypes<TTypes>>;
@@ -1594,7 +1597,7 @@ export async function executeProcedure(
       if (!serialized.isOk()) return internalFailure("output", serialized.error, options);
       const decoded = await codec.deserialize(serialized.value);
       if (!decoded.isOk()) return internalFailure("output", decoded.error, options);
-      return decoded;
+      return ok(decoded.value);
     }
     // Err branch: the registry validation already ran inside serialize.err —
     // return the handler's exact instance unchanged (zero-copy).
@@ -1766,7 +1769,7 @@ export async function* executeSubscription(
             yield internalFailure("output", decoded.error, options);
             return;
           }
-          yield decoded;
+          yield ok(decoded.value);
           continue;
         }
         // Err branch: registry validation ran inside serialize.err; the exact

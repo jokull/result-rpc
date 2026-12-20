@@ -310,9 +310,13 @@ const measure = (profile, n) => {
       2,
     ),
   );
+  // TS 7 partitions files among checkers. Adding an empty import can
+  // change which checker pays for common types, shifting the reported
+  // shell slope from 2932 to 4010 with identical consumer code. Measure
+  // instantiations on one checker so the slope tracks the API.
   const out = execFileSync(
     "pnpm",
-    ["exec", "tsc", "-p", join(work, "tsconfig.json"), "--extendedDiagnostics"],
+    ["exec", "tsc", "-p", join(work, "tsconfig.json"), "--singleThreaded", "--extendedDiagnostics"],
     { encoding: "utf8", cwd: here },
   );
   const grab = (label) => Number(out.match(new RegExp(`^${label}:\\s+(\\d+)`, "m"))?.[1] ?? 0);
