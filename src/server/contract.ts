@@ -1545,6 +1545,8 @@ export async function executeProcedure(
     index: number,
     context: unknown,
   ): Promise<Result<unknown, AnyTaggedError>> => {
+    // An abort can arrive while async middleware is preparing the context.
+    if (options.signal?.aborted) throw options.signal.reason;
     const middleware = procedure._def.middlewares[index];
     if (middleware) {
       try {
@@ -1685,7 +1687,9 @@ export async function* executeSubscription(
     }
   };
 
+  if (options.signal?.aborted) return;
   const prepared = await prepareContext(0, contextWithHeaders(options.context, procedure, options));
+  if (options.signal?.aborted) return;
   if (prepared.status === "error") {
     if (ServerInternal.is(prepared.error)) {
       yield err(prepared.error);
@@ -1700,6 +1704,12 @@ export async function* executeSubscription(
     return;
   }
 
+  // A direct consumer can leave by breaking its for-await loop without
+  // ever supplying a signal. Its iterator still owns the handler lifetime.
+  const lifetime = new AbortController();
+  const handlerSignal = options.signal
+    ? AbortSignal.any([options.signal, lifetime.signal])
+    : lifetime.signal;
   let iterable: AsyncIterable<unknown>;
   try {
     const handlerArgs: SubscriptionHandlerArgs<unknown, unknown, ErrorDefinitionMap> = {
@@ -1711,7 +1721,7 @@ export async function* executeSubscription(
       lastEventId: options.lastEventId,
       touch: <TModel extends AnyModel>(model: TModel, id: ModelKeyInput<TModel>) =>
         options.onTouch?.(touchedEntityKey(model, id)),
-      signal: options.signal ?? neverAborted(),
+      signal: handlerSignal,
     };
     const candidate = await procedure._def.handler(handlerArgs as never);
     if (!isAsyncIterable(candidate)) {
@@ -1790,6 +1800,7 @@ export async function* executeSubscription(
     yield internalFailure("handler", cause, options);
   } finally {
     options.signal?.removeEventListener("abort", closeInner);
+    lifetime.abort();
     closeInner();
     await closing;
   }

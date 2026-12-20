@@ -56,6 +56,7 @@ import {
   SERIALIZER_VERSION,
 } from "../serializer.js";
 import {
+  encodedInputKey,
   getClientIdentity,
   getClientContractVersion,
   getClientRouter,
@@ -1094,6 +1095,10 @@ export const createQueryRuntime = <TClient>(
    * above all.
    */
   const unreconciledLocalWrites = new Set<string>();
+  // A projection can confirm one field and leave another optimistic. A
+  // cached reference cannot identify the last writer: structural sharing
+  // can copy a draft or retain it when the server returns the same value.
+  const fieldOwners = new WeakMap<object, Map<EntityCacheKey, Map<string, symbol>>>();
 
   queryClient.getQueryCache().subscribe((event) => {
     const { query } = event;
@@ -1112,12 +1117,22 @@ export const createQueryRuntime = <TClient>(
       // Only data-bearing updates can change entity membership; fetchStatus
       // flips, invalidation marks, and errors would re-walk unchanged data.
       const action = "action" in event ? event.action : undefined;
-      if (action?.type === "setState" && "data" in action.state) reindexQuery(query);
+      if (action?.type === "error" && isDehydratableFailure(query.state.error)) {
+        // Query Core flags all errors as invalidated. A declared error is
+        // settled data here. Clear only that automatic flag, at settlement,
+        // so an explicit invalidation later survives dehydration.
+        query.setState({ isInvalidated: false });
+      }
+      if (action?.type === "setState" && "data" in action.state) {
+        fieldOwners.delete(query);
+        reindexQuery(query);
+      }
       if (action?.type === "success") {
         // Authoritative data replaced the local write, so the ledger entry has
         // served its purpose. Patches never reach here — they raise
         // `suppressReindex` above — so this only sees real results.
         unreconciledLocalWrites.delete(event.query.queryHash);
+        fieldOwners.delete(query);
         reindexQuery(event.query);
       }
     } else if (event.type === "removed") {
@@ -1187,37 +1202,55 @@ export const createQueryRuntime = <TClient>(
         void queryClient.cancelQueries({ queryKey, exact: true });
         refresh.add(hash);
       }
-      const edits: { key: string; before: unknown; after: unknown }[][] = [];
-      const applied = patchOneQuery(
-        queryKey,
-        model,
-        id,
-        captureUndo
-          ? (current) => {
-              const next = produce(current);
-              // The same entity can occur in several projections of one query.
-              edits.push(
-                Object.keys(current)
-                  .filter((key) => !Object.is(current[key], next[key]))
-                  .map((key) => ({ key, before: current[key], after: next[key] })),
-              );
-              return next;
-            }
-          : produce,
-      );
-      if (!applied || !captureUndo) continue;
+      const key = entityKey(model.name, id);
+      const owners = fieldOwners.get(query)?.get(key);
+      if (!captureUndo) {
+        patchOneQuery(queryKey, model, id, (current) => {
+          const fresh = produce(current);
+          // A confirmed field supersedes a draft even if the values match.
+          if (owners) for (const field of Object.keys(fresh)) owners.delete(field);
+          return mergeByExistingKeys(current, fresh);
+        });
+        continue;
+      }
+
+      // One query can contain several projections of the same entity.
+      const edits: { field: string; before: unknown }[][] = [];
+      const applied = patchOneQuery(queryKey, model, id, (current) => {
+        const next = mergeByExistingKeys(current, produce(current));
+        edits.push(
+          Object.keys(current)
+            .filter((field) => !Object.is(current[field], next[field]))
+            .map((field) => ({ field, before: current[field] })),
+        );
+        return next;
+      });
+      if (!applied) continue;
+      const fields = owners ?? new Map<string, symbol>();
+      if (!owners) {
+        const byEntity = fieldOwners.get(query) ?? new Map();
+        byEntity.set(key, fields);
+        fieldOwners.set(query, byEntity);
+      }
+      const token = Symbol();
+      for (const occurrence of edits) {
+        for (const { field } of occurrence) fields.set(field, token);
+      }
       restores.push(() => {
-        if (queryClient.getQueryCache().get(hash) !== query || !unreconciledLocalWrites.has(hash))
+        if (
+          queryClient.getQueryCache().get(hash) !== query ||
+          fieldOwners.get(query)?.get(key) !== fields
+        )
           return;
         let index = 0;
         patchOneQuery(queryKey, model, id, (current) => {
           const restore: Record<string, unknown> = Object.create(null);
-          for (const { key, before, after } of edits[index++] ?? []) {
-            // A newer patch owns any field it has since changed.
-            if (Object.is(current[key], after)) restore[key] = before;
+          for (const { field, before } of edits[index++] ?? []) {
+            if (fields.get(field) === token) restore[field] = before;
           }
           return mergeByExistingKeys(current, restore);
         });
+        for (const [field, owner] of fields) if (owner === token) fields.delete(field);
       });
     }
     return restores;
@@ -1238,12 +1271,15 @@ export const createQueryRuntime = <TClient>(
     for (const hash of entityToQueries.get(key) ?? []) hashes.add(hash);
   };
 
-  const declaredKey = (model: AnyModel, id: ModelKeyInput) => {
+  const checkedEntityId = (model: AnyModel, id: ModelKeyInput) => {
     const resolved = entityIdFor(model, id);
     if (resolved === undefined)
       throw new TypeError(`Entity key for ${model.name} is missing key fields`);
-    return entityKey(model.name, resolved);
+    return resolved;
   };
+
+  const declaredKey = (model: AnyModel, id: ModelKeyInput) =>
+    entityKey(model.name, checkedEntityId(model, id));
 
   /**
    * Per-entity write ordering. Responses carry no versions, so arrival order
@@ -1271,55 +1307,22 @@ export const createQueryRuntime = <TClient>(
       }
       entityWriteSeq.set(key, seq);
       written.add(key);
-      patchQueriesWith(
-        entity.model,
-        entity.id,
-        (current) => mergeByExistingKeys(current, entity.value),
-        refresh,
-      );
+      patchQueriesWith(entity.model, entity.id, () => entity.value, refresh);
     }
     return { written, refresh };
   };
 
-  /**
-   * Resolves an `.affects()` target — a contract entry or procedure object —
-   * to this client's procedure function, by identity against the router the
-   * client was built from. Two unrelated procedures may share every codec.
-   */
-  const resolveAffectsTarget = (
-    target: AffectsEntry["target"],
-  ): QueryProcedureClientLike | undefined => {
-    const router = getClientRouter(clientIdentity);
-    if (!router) return undefined;
-    for (const [path, procedure] of router.procedures) {
-      const matches =
-        Object.is(procedure, target) ||
-        procedure._def === target._def ||
-        (implementedContract in procedure._def && procedure._def[implementedContract] === target);
-      if (!matches) continue;
-      let node: unknown = options.client;
-      for (const segment of path.split(".")) {
-        if (node === null || (typeof node !== "object" && typeof node !== "function")) {
-          return undefined;
-        }
-        node = Reflect.get(node, segment);
-      }
-      if (typeof node !== "function") return undefined;
-      const resolvedMetadata = getProcedureClientMetadata(node);
-      if (
-        !resolvedMetadata ||
-        resolvedMetadata.clientIdentity !== clientIdentity ||
-        resolvedMetadata.path !== path ||
-        resolvedMetadata.procedure._def.kind !== "query"
-      ) {
-        return undefined;
-      }
-      // The registered metadata proves the dynamically traversed function is
-      // this client's query callable; only its associated carrier was erased.
-      return node as QueryProcedureClientLike;
-    }
-    return undefined;
-  };
+  // A declaration can be mounted at multiple paths. Follow every matching
+  // path in this client's router, never another query with the same codecs.
+  const matchingQueries = (target: AffectsEntry["target"]) =>
+    [...(getClientRouter(clientIdentity)?.procedures ?? [])].filter(
+      ([, procedure]) =>
+        procedure._def.kind === "query" &&
+        (Object.is(procedure, target) ||
+          procedure._def === target._def ||
+          (implementedContract in procedure._def &&
+            procedure._def[implementedContract] === target)),
+    );
 
   const cache: QueryCache = {
     key: queryKey,
@@ -1388,10 +1391,7 @@ export const createQueryRuntime = <TClient>(
     invalidateEntity: (model, id) =>
       invalidateMatches(new Set(entityToQueries.get(declaredKey(model, id)))),
     updateEntity: (model, id, updater) => {
-      const resolved = entityIdFor(model, id);
-      if (resolved === undefined) {
-        throw new TypeError(`Entity key for ${model.name} is missing key fields`);
-      }
+      const resolved = checkedEntityId(model, id);
       const refresh = new Set<string>();
       const restores = patchQueriesWith(
         model,
@@ -1403,7 +1403,7 @@ export const createQueryRuntime = <TClient>(
           if (!isEntityRecord(fresh)) {
             throw new TypeError(`Entity updater for ${model.name} must return an object`);
           }
-          return mergeByExistingKeys(current, fresh);
+          return fresh;
         },
         refresh,
         true,
@@ -1508,9 +1508,7 @@ export const createQueryRuntime = <TClient>(
         fetchFailureCount: 0,
         fetchFailureReason: null,
         fetchMeta: null,
-        // query-core marks every error invalidated. A reified domain error
-        // is the answer until this runtime invalidates it or staleTime elapses.
-        isInvalidated: !error && state.isInvalidated,
+        isInvalidated: state.isInvalidated,
       };
       if (existing) {
         // Preserve the local fetch lifecycle. A failed snapshot may carry
@@ -1699,7 +1697,10 @@ export const createQueryRuntime = <TClient>(
         runtime.prefetchPaginated(procedure, input, queryOptions),
       ),
     prefetch: async (procedure, input, prefetchOptions) => {
-      const observer = runtime.observe(procedure, input, prefetchOptions);
+      // A loader is a reader too. Keep a subscription until settlement so a
+      // separate component unmounting cannot cancel the shared request.
+      const observer = runtime.observe(procedure, input, { ...prefetchOptions, enabled: false });
+      observer.subscribe(() => {});
       try {
         const state = await observer.refetch();
         if (state.state === "pending") {
@@ -1856,7 +1857,13 @@ export const createQueryRuntime = <TClient>(
       };
     },
     prefetchPaginated: async (procedure, input, prefetchOptions) => {
-      const observer = runtime.observePaginated(procedure, input, prefetchOptions);
+      // A loader is a reader too. Keep a subscription until settlement so a
+      // separate component unmounting cannot cancel the shared request.
+      const observer = runtime.observePaginated(procedure, input, {
+        ...prefetchOptions,
+        enabled: false,
+      });
+      observer.subscribe(() => {});
       try {
         const state = await observer.refetch();
         if (state.state === "pending") {
@@ -1931,16 +1938,17 @@ export const createQueryRuntime = <TClient>(
               if (!written.has(key)) addEntityMatches(refresh, key);
             }
             for (const entry of declaredWrites) {
-              const key = declaredKey(entry.model, entry.map(input));
-              if (!written.has(key)) addEntityMatches(refresh, key);
+              // An explicit write may change fields outside a returned projection.
+              addEntityMatches(refresh, declaredKey(entry.model, entry.map(input)));
             }
             // Membership can change even when an entity was patched.
             const paths = new Set<string>();
             for (const entry of declaredAffects) {
-              const target = resolveAffectsTarget(entry.target);
-              if (!target) continue;
-              if (entry.map) refresh.add(hashKey(queryKey(target, entry.map(input))));
-              else paths.add(metadataFor(target).path);
+              const mapped = entry.map?.(input);
+              for (const [path, target] of matchingQueries(entry.target)) {
+                if (entry.map) refresh.add(hashKey([path, encodedInputKey(path, target, mapped)]));
+                else paths.add(path);
+              }
             }
             void invalidateMatches(refresh, paths);
             await mutationOptions.onSuccess?.(value, input);
@@ -1974,6 +1982,9 @@ export const createQueryRuntime = <TClient>(
         activeController?.abort();
         const controller = new AbortController();
         activeController = controller;
+        // A retry can pause on focus loss even in networkMode "always".
+        // QueryClient counts mounts, including any active query observers.
+        queryClient.mount();
         try {
           return ok(
             await observer.mutate({ input, signal: controller.signal, sequence: nextWriteSeq() }),
@@ -1986,6 +1997,7 @@ export const createQueryRuntime = <TClient>(
           if (!metadata.errors.is(failure)) throw failure;
           return err(failure);
         } finally {
+          queryClient.unmount();
           if (activeController === controller) activeController = undefined;
         }
       };

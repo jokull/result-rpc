@@ -2,7 +2,7 @@
 // GC and the React server renderer need an isolated environment.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setImmediate as tick } from "node:timers/promises";
+import { setImmediate as tick, setTimeout as delay } from "node:timers/promises";
 import { spawnSync } from "node:child_process";
 import { PassThrough } from "node:stream";
 import { renderToPipeableStream } from "react-dom/server";
@@ -174,6 +174,7 @@ test("a late response to the same hook must not roll back a newer confirmed save
   });
   const view = User.all("shared detail and mutation shape");
   const holdA = Promise.withResolvers();
+  const startedA = Promise.withResolvers();
   let name = "original";
   const me = server
     .procedure()
@@ -186,7 +187,10 @@ test("a late response to the same hook must not roll back a newer confirmed save
     .mutation(async ({ input }) => {
       name = input;
       const snapshot = { id: "one", name };
-      if (input === "A") await holdA.promise;
+      if (input === "A") {
+        startedA.resolve();
+        await holdA.promise;
+      }
       return ok(snapshot);
     });
   const client = parity({ me, rename });
@@ -210,6 +214,8 @@ test("a late response to the same hook must not roll back a newer confirmed save
     first = ref.current.mutateAsync("A").catch((e) => {
       if (!isCancelled(e)) throw e;
     });
+    await startedA.promise;
+    assert.equal(name, "A");
     await ref.current.mutateAsync("B");
   });
   await act(async () => {
@@ -713,7 +719,10 @@ test("a legitimate undefined query success works in the cache", async (t) => {
 test("a nonempty typed array can be carried as declared error data", async () => {
   const bytes = wire.serializable((v) => v instanceof Uint8Array, { id: "sample-bytes" });
   const Sample = error({ tag: "sample/sample", data: wire.object({ bytes }) });
-  const instance = Sample({ bytes: new Uint8Array([1, 2]) });
+  const original = new Uint8Array([1, 2]);
+  const instance = Sample({ bytes: original });
+  original[0] = 42;
+  assert.equal(instance.data.bytes[0], 1);
   assert.ok(Sample.decode(instance.toJSON()).ok);
   const read = server
     .procedure()
@@ -959,4 +968,225 @@ test("one mutation refetches each active query once across touch, writes and aff
   t.after(unsubscribe);
   await tick();
   assert.deepEqual(calls, ["inactive", "active", "active", "inactive"]);
+});
+
+test("a later confirmed field value owns the field even if the optimistic value matched", async (t) => {
+  const User = defineModel("confirmed-save", {
+    key: "id",
+    shape: { id: wire.string, name: wire.string },
+  });
+  const me = server
+    .procedure()
+    .output(User.all("read user"))
+    .query(() => ok({ id: "u", name: "Ada" }));
+  const save = server
+    .procedure()
+    .output(User.all("confirm name"))
+    .mutation(() => ok({ id: "u", name: "Grace" }));
+  const client = parity({ me, save });
+  const rt = runtimeFor(t, client);
+  await rt.prefetch(client.me, {});
+  const undo = rt.cache.updateEntity(User, "u", () => ({ name: "Grace" }));
+  await rt.mutation(client.save).mutateAsync({});
+  undo();
+  assert.equal(rt.cache.get(client.me, {}).name, "Grace");
+});
+
+test("an explicit writes declaration refreshes fields absent from a returned projection", async (t) => {
+  const User = defineModel("written-name", {
+    key: "id",
+    shape: { id: wire.string, name: wire.string, active: wire.boolean },
+  });
+  let name = "Ada";
+  const me = server
+    .procedure()
+    .output(User.all("read user"))
+    .query(() => ok({ id: "u", name, active: name !== "Ada" }));
+  const save = server
+    .procedure()
+    .output(User.pick("id", "active"))
+    .writes(User, () => "u")
+    .mutation(() => {
+      name = "Grace";
+      return ok({ id: "u", active: true });
+    });
+  const client = parity({ me, save });
+  const rt = runtimeFor(t, client);
+  await rt.prefetch(client.me, {});
+  const reader = rt.observe(client.me, {}, { staleTime: Infinity });
+  t.after(reader.subscribe(() => {}));
+  await rt.mutation(client.save).mutateAsync({});
+  await tick();
+  assert.deepEqual(rt.cache.get(client.me, {}), { id: "u", name: "Grace", active: true });
+});
+
+test("affects refreshes every path backed by a shared declaration", async (t) => {
+  const read = rpc.procedure().output(wire.number).query();
+  const bump = rpc.procedure().output(wire.number).affects(read).mutation();
+  let revision = 1;
+  const client = parity({
+    a: server.implement(read).handler(() => ok(revision)),
+    b: server.implement(read).handler(() => ok(revision)),
+    bump: server.implement(bump).handler(() => ok(++revision)),
+  });
+  const rt = runtimeFor(t, client);
+  for (const proc of [client.a, client.b]) {
+    await rt.prefetch(proc, {});
+    t.after(rt.observe(proc, {}, { staleTime: Infinity }).subscribe(() => {}));
+  }
+  await rt.mutation(client.bump).mutateAsync({});
+  await tick();
+  assert.deepEqual([rt.cache.get(client.a, {}), rt.cache.get(client.b, {})], [2, 2]);
+});
+
+test("an invalidated declared failure stays invalidated through a second hydration", async (t) => {
+  const Missing = error({ tag: "again/missing", httpStatus: 404 });
+  let calls = 0;
+  const read = server
+    .procedure()
+    .output(wire.string)
+    .errors({ Missing })
+    .query(() => (++calls === 1 ? err(Missing()) : ok("found")));
+  const client = parity({ read });
+  const source = runtimeFor(t, client);
+  const middle = runtimeFor(t, client);
+  const target = runtimeFor(t, client);
+  await source.prefetch(client.read, {});
+  middle.hydrate(source.dehydrate());
+  await middle.cache.invalidate(client.read, {});
+  target.hydrate(middle.dehydrate());
+  const reader = target.observe(client.read, {}, { staleTime: Infinity });
+  t.after(reader.subscribe(() => {}));
+  await tick();
+  assert.equal(reader.getCurrentState().value, "found");
+});
+
+test("a direct mutation abort runs optimistic cancellation cleanup", async (t) => {
+  const started = Promise.withResolvers();
+  const save = server
+    .procedure()
+    .output(wire.string)
+    .mutation(async ({ signal }) => {
+      started.resolve();
+      await delay(10_000, undefined, { signal });
+      return ok("unreachable");
+    });
+  const client = createServerClient(server.router({ save }), { context: {} });
+  let rolledBack = 0;
+  const mutation = runtimeFor(t, client).mutation(client.save, {
+    optimistic: () => "edit",
+    onCancel: (_, context) => {
+      assert.equal(context, "edit");
+      rolledBack++;
+    },
+  });
+  const saving = mutation.mutateAsync({});
+  await started.promise;
+  mutation.cancel();
+  await assert.rejects(saving, isCancelled);
+  assert.equal(rolledBack, 1);
+});
+
+test("breaking out of a direct subscription aborts its lifetime before cleanup", async () => {
+  let aborted;
+  const feed = server
+    .implement(server.procedure().output(wire.string).subscription())
+    .stream(async function* ({ signal }) {
+      try {
+        yield ok("first");
+      } finally {
+        aborted = signal.aborted;
+      }
+    });
+  const client = createServerClient(server.router({ feed }), { context: {} });
+  for await (const event of client.feed()) {
+    assert.equal(event.value, "first");
+    break;
+  }
+  assert.equal(aborted, true);
+});
+
+test("a mutation alone can resume a server-scheduled retry after losing focus", async (t) => {
+  const Busy = error({
+    tag: "save/busy",
+    data: wire.object({ retryAfterMs: wire.number }),
+    httpStatus: 503,
+    retry: "after",
+  });
+  const first = Promise.withResolvers();
+  let attempts = 0;
+  const save = server
+    .procedure()
+    .output(wire.string)
+    .errors({ Busy })
+    .mutation(() => {
+      if (++attempts > 1) return ok("saved");
+      first.resolve();
+      return err(Busy({ retryAfterMs: 1 }));
+    });
+  const client = parity({ save });
+  const before = listeners();
+  const mutation = runtimeFor(t, client).mutation(client.save);
+  focusManager.setFocused(false);
+  t.after(() => focusManager.setFocused(undefined));
+  const pending = mutation.mutateAsync({});
+  await first.promise;
+  await delay(25);
+  assert.equal(attempts, 1);
+  focusManager.setFocused(true);
+  assert.equal(
+    (await Promise.race([pending, delay(1000, undefined, { ref: false })]))?.value,
+    "saved",
+  );
+  assert.deepEqual(listeners(), before);
+});
+
+test("undo restores container fields after structural sharing", async (t) => {
+  const User = defineModel("saved-tags", {
+    key: "id",
+    shape: {
+      id: wire.string,
+      tags: wire.array(wire.string),
+      profile: wire.object({ name: wire.string }),
+    },
+  });
+  const original = { id: "u", tags: ["old"], profile: { name: "Ada" } };
+  const me = server
+    .procedure()
+    .output(User.all("read user"))
+    .query(() => ok(original));
+  const client = parity({ me });
+  const rt = runtimeFor(t, client);
+  await rt.prefetch(client.me, {});
+  const undo = rt.cache.updateEntity(User, "u", () => ({
+    tags: ["new"],
+    profile: { name: "Bea" },
+  }));
+  undo();
+  assert.deepEqual(rt.cache.get(client.me, {}), original);
+});
+
+test("pre-cancelled direct requests never enter mutation or subscription handlers", async () => {
+  const called = [];
+  const save = server
+    .procedure()
+    .output(wire.string)
+    .mutation(() => {
+      called.push("save");
+      return ok("saved");
+    });
+  const feed = server
+    .implement(server.procedure().output(wire.string).subscription())
+    .stream(() => {
+      called.push("feed");
+      return (async function* () {
+        yield ok("item");
+      })();
+    });
+  const client = createServerClient(server.router({ save, feed }), { context: {} });
+  const signal = AbortSignal.abort("caller left");
+  await assert.rejects(client.save({}, { signal }), isCancelled);
+  const events = client.feed({}, { signal })[Symbol.asyncIterator]();
+  assert.equal((await events.next()).done, true);
+  assert.deepEqual(called, []);
 });

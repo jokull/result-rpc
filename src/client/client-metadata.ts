@@ -124,10 +124,15 @@ export function getProcedureClientMetadata(value: Function): ProcedureClientMeta
 export const procedureInputKey = (procedure: Function, input: unknown): string => {
   const metadata = getProcedureClientMetadata(procedure);
   if (!metadata) throw new TypeError("Expected a registered procedure");
-  const {
-    path,
-    procedure: { _def: definition },
-  } = metadata;
+  return encodedInputKey(metadata.path, metadata.procedure, input);
+};
+
+export const encodedInputKey = (
+  path: string,
+  procedure: ClientProcedure,
+  input: unknown,
+): string => {
+  const definition = procedure._def;
   const encoded = encodeProcedureInput(
     definition.input,
     definition.pagination ? { list: input, cursor: null } : input,

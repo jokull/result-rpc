@@ -123,3 +123,36 @@ test("a paginated load captures the cursor at settlement, even after the cache i
   observer.destroy();
   browser.clear();
 });
+
+test("a departing reader cannot cancel a loader waiting for the same query", async () => {
+  const gate = Promise.withResolvers<void>();
+  let aborted = false;
+  const read = serverRpc
+    .procedure()
+    .output(wire.string)
+    .query(async ({ signal }) => {
+      signal.addEventListener(
+        "abort",
+        () => {
+          aborted = true;
+        },
+        { once: true },
+      );
+      await gate.promise;
+      return ok("loaded");
+    });
+  const client = createServerClient(serverRpc.router({ read }), { context: {} });
+  const server = createQueryRuntime({ client });
+  try {
+    const load = server.load(client.read, {});
+    const reader = server.observe(client.read, {});
+    const unsubscribe = reader.subscribe(() => {});
+    unsubscribe();
+    gate.resolve();
+    expect((await load.result).unwrap()).toBe("loaded");
+    expect(aborted).toBe(false);
+  } finally {
+    gate.resolve();
+    server.clear();
+  }
+});

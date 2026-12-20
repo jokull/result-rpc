@@ -9,16 +9,8 @@ import {
 } from "../protocol.js";
 import { DEFAULT_MAX_WIRE_BYTES, deserialize, serialize } from "../serializer.js";
 
-export const cancelled = Object.freeze({
-  _tag: "control/cancelled" as const,
-  data: Object.freeze({}),
-});
-
-export const isCancelled = (value: unknown): value is typeof cancelled =>
-  value !== null &&
-  typeof value === "object" &&
-  "_tag" in value &&
-  value._tag === "control/cancelled";
+import { cancelled } from "../cancellation.js";
+export { cancelled, isCancelled } from "../cancellation.js";
 
 /**
  * The control sentinel a shell-claimed mutation rejects with. Same family as

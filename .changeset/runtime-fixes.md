@@ -8,4 +8,4 @@ A lost response could run a mutation twice if the browser went offline while the
 - Query keys for `wire.record` inputs ignore insertion order. `.affects()` targets the declared query even when another procedure uses the same codecs.
 - Idle server runtimes and providers abandoned by Suspense release their listeners. Hydration checks cached values before notifying readers, preserves newer local data and respects `staleTime` for declared failures on mount.
 - Queries can return `undefined`. Tagged errors support transforming codecs and typed arrays.
-- Oversized subscription events now close the handler and report the failure in sequence. Closing a direct server subscription also aborts the handler's signal.
+- Oversized subscription events now close the handler and report the failure in sequence. Closing a direct server subscription aborts the handler's signal. A direct call cancelled before dispatch skips the handler, and cancelling an in-flight mutation runs its `onCancel` cleanup.

@@ -7,6 +7,7 @@ import {
   type ClientRecord,
   type ProcedureClient,
 } from "../client/base-client.js";
+import { cancelled } from "../cancellation.js";
 import { registerClientLike } from "../client/client-metadata.js";
 import { effectiveContractVersion, type EffectiveContractVersion } from "../contract-digest.js";
 import { ServerBadRequest, ServerInternal } from "../framework-errors.js";
@@ -107,7 +108,13 @@ export const createServerClient = <TRouter extends AnyRouter>(
               ? { lastEventId: args[1].lastEventId }
               : {}),
           })
-        : executeProcedure(procedure, input, executionOptions(path, args[1]));
+        : executeProcedure(procedure, input, executionOptions(path, args[1])).catch(
+            (cause: unknown) => {
+              // Handler IO can reject with a platform AbortError or the
+              // caller's custom reason. The client exposes one cancellation.
+              throw args[1]?.signal?.aborted ? cancelled : cause;
+            },
+          );
     };
     Object.defineProperty(fn, "$kind", { value: procedure._def.kind, enumerable: true });
     registry.set(path, { fn, procedure });

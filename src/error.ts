@@ -8,7 +8,7 @@ import {
   type WireCodec,
   type WireValue,
 } from "./wire.js";
-import { DEFAULT_MAX_ERROR_BYTES, serialize } from "./serializer.js";
+import { DEFAULT_MAX_ERROR_BYTES, deserialize, serialize } from "./serializer.js";
 import { err, type Err } from "./result.js";
 
 export interface EncodedTaggedError<
@@ -279,10 +279,18 @@ const createErrorDefinition = <
   }
 
   const instantiate = (
-    data: Data,
+    serialized: string,
     errorOptions?: ErrorOptions,
-  ): TaggedError<Tag, Data, Visibility> =>
-    new DefinedTaggedError(freezeWireValue(data), errorOptions);
+  ): TaggedError<Tag, Data, Visibility> => {
+    // Reuse the size preflight to detach mutable leaves (Date, Map, byte
+    // views) without mutating the caller's objects or breaking shared refs.
+    const copy = deserialize(serialized);
+    if (!copy.ok || !copy.value || typeof copy.value !== "object" || !("data" in copy.value)) {
+      throw new TypeError(`Invalid wire data for ${options.tag}`);
+    }
+    // Both callers just encoded this exact envelope through the data codec.
+    return new DefinedTaggedError(freezeWireValue(copy.value.data as Data), errorOptions);
+  };
 
   const decodeUnsafe = (value: unknown): DecodeResult<TaggedError<Tag, Data, Visibility>> => {
     if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -314,7 +322,7 @@ const createErrorDefinition = <
     }
     return {
       ok: true,
-      value: instantiate(encoded.value),
+      value: instantiate(wireCheck.value),
     };
   };
 
@@ -360,7 +368,7 @@ const createErrorDefinition = <
         `Invalid data for ${options.tag}: ${wireCheck.path ?? "data"} is not wire-serializable`,
       );
     }
-    return instantiate(encoded.value, errorOptions);
+    return instantiate(wireCheck.value, errorOptions);
   };
 
   Object.defineProperties(definition, {

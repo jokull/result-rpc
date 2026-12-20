@@ -816,11 +816,14 @@ result-rpc owns a versioned cache codec. Hydration validates:
 - successful data codec;
 - serializer payload bounds.
 
-The initial release dehydrates successful query data only, so failures do not enter
-the cache persistence format. Any future failed-query persistence must use the same
-definition-controlled downgrade and reification path as RPC decoding.
+Successful results and declared public failures cross the hydration boundary.
+Errors travel as `{ _tag, data }`. Hydration decodes them with the procedure's
+own definition before notifying readers. Framework failures, cancellation
+and transient connection state stay out of the snapshot.
 
-Failed queries, cancellation, and transient connection state are never persisted.
+`load` and `loadPaginated` share in-flight work for one key within a runtime.
+Each captures its own query at settlement and serializes on demand. This lets
+a server render one section while a sibling is still loading.
 
 ## React bindings
 
@@ -930,36 +933,36 @@ The round produced these load-bearing mechanisms:
   hydrate normalization) preserves `dataUpdatedAt` and re-marks
   `isInvalidated` — a patch is entity-partial and must never satisfy a
   pending invalidation or reset the staleTime clock.
-- **Entity-scoped rollback**: `updateEntity`'s rollback re-patches the
-  captured entity value instead of restoring whole-query snapshots.
+- **Entity-scoped rollback**. `updateEntity` records changed fields for each
+  occurrence. Rollback restores fields that edit still owns. A later confirmed
+  projection takes ownership even if the value stayed the same.
 - **In-flight reconciliation**: patching a query with a fetch in flight
   cancels the fetch, re-applies the patch after the revert, and invalidates
   — the stale response never regresses fresher entity state, and whatever
   else it carried (membership) arrives via the follow-up fetch.
-- **Reindex hygiene**: only data-bearing (`success`) cache events reindex;
-  patch-driven writes suppress reindexing entirely (a merge cannot change
-  membership).
+- **Reindexing**. A success or replacement of cached data rebuilds the entity
+  index for that query. Field patches preserve membership and skip this step.
 - **Subscriptions write through**: a live event's decoded entities run
   `applyEntityWrites` like a mutation output.
 
-Documented semantics pinned by test rather than fixed: racing mutation
-responses apply in arrival order (reconcile contended entities with `touch`);
-correlated fields not carried by a projection output stay stale until a
-refetch; `structuredClone` strips brands (WeakMap identity); entity patches
-do not reach a subscription's own latest result. Known cost: the hot-entity
-extreme (one entity in 200 × 1k-row cached queries) patches in ~640ms —
-path-precise patching (clone only ancestors of matches) is the roadmap lever.
+The runtime orders mutation responses by their start sequence per entity.
+A late response to an older write invalidates the affected queries. A partial
+projection updates only its own fields. Declare `.writes()` when a mutation
+changes other fields too. A subscription's latest event is a separate result
+and does not participate in cache patching.
 
 ### Declared invalidation
 
-A mutation's `.affects(target, map?)` records `AffectsEntry` values in its
-manifest (contract or procedure — `implement()` carries them over). The query
-runtime resolves each target against the router the client was built from
-(reference identity, `_def` identity, or shared input/output codec identity
-for contract-declared targets on router clients) and invalidates on mutation
-success: `map(input)` for one cache key, or every cached input without `map`.
-`affects` is excluded from the contract digest — it is client cache behavior,
-not wire shape — and only mutations may declare it.
+A mutation's `.affects(target, map?)` records the exact declaration. The
+runtime matches every path for that declaration, including handlers built
+with `implement()`. Two queries can use identical codecs and still be
+independent targets. A mapper selects a single input at each matching path.
+Without one, all inputs match.
+
+The runtime combines those matches with the IDs from `touch()` and
+`.writes()`, then invalidates each query once. Active queries refetch.
+Inactive queries stay stale until observed. Invalidation declarations are
+client cache policy and have no effect on the contract digest.
 
 ### Validators and forms
 
