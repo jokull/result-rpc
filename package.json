@@ -103,7 +103,7 @@
     "@changesets/cli": "3.0.3",
     "@happy-dom/global-registrator": "^21.0.4",
     "@microsoft/api-extractor": "7.59.3",
-    "@tanstack/react-router": "^1.170.18",
+    "@tanstack/react-router": "^1.171.0",
     "@types/bun": "^1.4.2",
     "@types/node": "22.20.5",
     "@types/react": "^19.3.0",
