@@ -546,7 +546,9 @@ const createShellCore = <
       throw new TypeError(`Shell ${options.name} must be mounted inside ${parentInternals.name}`);
     }
     const valueRef = useRef<TValue>(value);
+    // oxlint-disable-next-line react/refs -- latest-ref: written during render, read only in effects and callbacks
     valueRef.current = value;
+    // oxlint-disable-next-line react/refs -- the node reads the latest value through the ref when it reports, never during render
     const [node] = useState(() => createNode(options.name, ownRegistry, options.onError, valueRef));
     useEffect(() => () => node.clear(), [node]);
     const mount = useMemo<ShellMount<TValue, ErrorUnion<TDefinitions>>>(
@@ -921,6 +923,7 @@ const createLayerShell = <
       }): ReactNode => {
         const active = useHeld();
         const resumeRef = useRef(active.resume);
+        // oxlint-disable-next-line react/refs -- latest-ref: written during render, read only in effects and callbacks
         resumeRef.current = active.resume;
         const previous = useRef(stamp);
         useEffect(() => {

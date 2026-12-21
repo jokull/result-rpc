@@ -14,7 +14,7 @@
     "react/react-in-jsx-scope": "off",
     "react-hooks/exhaustive-deps": "error",
     "react-hooks/rules-of-hooks": "error",
-    "react/refs": "off",
+    "react/refs": "error",
     "unicorn/no-useless-spread": "off"
   },
   "ignorePatterns": ["**/*.gen.ts", "demo/worker-configuration.d.ts"],

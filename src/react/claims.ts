@@ -140,10 +140,13 @@ export const useClaimObserver = (
   const localLease = useRef<ClaimLease>({});
   const leaseId = suspenseLease?.token ?? localLease.current;
   const entriesRef = useRef(entries);
+  // oxlint-disable-next-line react/refs -- latest-ref: written during render, read only in effects and callbacks
   entriesRef.current = entries;
   const onClaimedRef = useRef(onClaimed);
+  // oxlint-disable-next-line react/refs -- latest-ref: written during render, read only in effects and callbacks
   onClaimedRef.current = onClaimed;
   const retryRef = useRef(retry);
+  // oxlint-disable-next-line react/refs -- latest-ref: written during render, read only in effects and callbacks
   retryRef.current = retry;
 
   const observer = useMemo<ClaimObserver>(() => {
