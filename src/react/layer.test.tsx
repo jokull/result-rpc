@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, render, type Rendered } from "../../tests/support/render.js";
 import { defectErrors, defineLayer, err, error, ok, transportErrors, wire } from "../index.js";
 import { createFixtureClient } from "../testing/index.js";
 import { fetchTransport } from "../client/transport.js";
@@ -7,10 +7,6 @@ import { createQueryRuntime } from "../query/runtime.js";
 import { createFetchHandler } from "../server/index.js";
 import { executeProcedure, rpc } from "../server/contract.js";
 import { ResultRpcProvider, createResultRpcReact, defineShell, layerShell } from "./index.js";
-
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const Unauthorized = error({
   tag: "auth/unauthorized",
@@ -117,9 +113,9 @@ describe("layer factory", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>
@@ -190,9 +186,9 @@ describe("layer factory", () => {
       </scoped.ResultRpcProvider>
     );
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <>
           <Branch runtime={firstRuntime} name="first" fail />
           <Branch runtime={secondRuntime} name="second" />
@@ -224,9 +220,9 @@ describe("layer factory", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>
@@ -241,7 +237,7 @@ describe("layer factory", () => {
     });
     expect(probed).toBe(false);
     expect(seen).toEqual(["auth/unauthorized"]);
-    expect(JSON.stringify(renderer?.toJSON())).toContain("signed-out");
+    expect(renderer?.html()).toContain("signed-out");
     await act(async () => renderer?.unmount());
     runtime.clear();
   });
@@ -267,9 +263,9 @@ describe("layer factory", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>
@@ -365,9 +361,9 @@ describe("layer factory", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>
@@ -543,9 +539,9 @@ describe("layer factory", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>

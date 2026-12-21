@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import {
+  act,
+  change,
+  find,
+  render,
+  submit as submitForm,
+  type Rendered,
+} from "../../tests/support/render.js";
 import { createSentryStub } from "./sentry.js";
 import { AppShell, ChargeForm, DefectShell, makeBillingShell, ResultRpcProvider } from "./app.js";
 import { makeObservedClient } from "./client.js";
 import { createHandler } from "./server.js";
 import { createQueryRuntime } from "../../src/query/runtime.js";
-
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
@@ -22,9 +25,9 @@ const boot = () => {
 
 const mountForm = async (world: ReturnType<typeof boot>) => {
   const runtime = createQueryRuntime({ client: world.client });
-  let renderer: ReactTestRenderer | undefined;
+  let renderer: Rendered | undefined;
   await act(async () => {
-    renderer = create(
+    renderer = render(
       <ResultRpcProvider runtime={runtime}>
         <AppShell.Provider>
           <DefectShell.Provider>
@@ -39,10 +42,8 @@ const mountForm = async (world: ReturnType<typeof boot>) => {
   });
   const submit = async (card: string) => {
     await act(async () => {
-      renderer!.root.findByType("form").props.onSubmit({
-        preventDefault: () => undefined,
-        currentTarget: { elements: { namedItem: () => ({ value: card }) } },
-      });
+      change(find<HTMLInputElement>(renderer!, 'input[name="card"]'), card);
+      submitForm(find<HTMLFormElement>(renderer!, "form"));
       await settle();
     });
   };
@@ -60,7 +61,7 @@ describe("06-sentry", () => {
     ]);
     expect(world.sentry.messages).toEqual([]);
     expect(world.sentry.exceptions).toEqual([]);
-    expect(JSON.stringify(renderer.toJSON())).toContain("charged visa-1");
+    expect(renderer.html()).toContain("charged visa-1");
     await act(async () => renderer.unmount());
     runtime.clear();
   });
@@ -69,7 +70,7 @@ describe("06-sentry", () => {
     const world = boot();
     const { renderer, submit, runtime } = await mountForm(world);
     await submit("declined");
-    expect(JSON.stringify(renderer.toJSON())).toContain("Card declined (code 51)");
+    expect(renderer.html()).toContain("Card declined (code 51)");
     expect(world.sentry.breadcrumbs.map((crumb) => crumb.category)).toEqual([
       "rpc.call",
       "rpc.server",

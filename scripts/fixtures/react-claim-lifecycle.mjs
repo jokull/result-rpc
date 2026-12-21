@@ -1,6 +1,7 @@
+import "./dom.mjs";
 import assert from "node:assert/strict";
 import React, { Component, StrictMode, Suspense, createElement, useState } from "react";
-import TestRenderer from "react-test-renderer";
+import { createRoot } from "react-dom/client";
 import { err, error, ok, wire } from "result-rpc";
 import { fetchTransport, isClaimed } from "result-rpc/client";
 import { createQueryRuntime } from "result-rpc/query";
@@ -14,9 +15,20 @@ import {
 import { createFetchHandler, serverRpc } from "result-rpc/server";
 import { createFixtureClient } from "result-rpc/testing";
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// React 18.3 and 19 both export `act` from "react".
+const { act } = React;
 
-const { act, create } = TestRenderer;
+/** Mounts into a fresh happy-dom container; callers wrap updates in `act`. */
+const create = (element) => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  root.render(element);
+  return {
+    html: () => container.innerHTML,
+    update: (next) => root.render(next),
+    unmount: () => root.unmount(),
+  };
+};
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 let sequence = 0;
 
@@ -513,7 +525,7 @@ const resetKeyRetirement = async () => {
     await settle();
   });
   assert.equal(mounted.affected(), 0);
-  assert.match(JSON.stringify(mounted.renderer.toJSON()), /replacement/);
+  assert.match(mounted.renderer.html(), /replacement/);
   await unmountHarness(harness, mounted);
 };
 
@@ -574,7 +586,7 @@ const strictResume = async () => {
     await settle();
   });
   assert.equal(mounted.affected(), 0);
-  assert.match(JSON.stringify(mounted.renderer.toJSON()), /data:strict/);
+  assert.match(mounted.renderer.html(), /data:strict/);
   await unmountHarness(harness, mounted);
 };
 
@@ -589,3 +601,7 @@ await mutationRetryCallbackFreshness();
 await mutationDefinitionCollision();
 
 console.log(`React ${React.version} installed ResultSuspense and mutation retry lifecycle passed`);
+// With a DOM present query-core runs as a browser, and its garbage collection
+// timers would hold the process open for gcTime after the last assertion.
+await globalThis.happyDOM.close();
+process.exit(0);
