@@ -543,7 +543,7 @@ export type EveryPublicSubpath = readonly [
         type: "module",
         scripts: { dev: "next dev", build: "next build" },
         dependencies: {
-          next: "16.3.8",
+          next: rootPackage.devDependencies.next,
           react: "19.3.0",
           "react-dom": "19.3.0",
           "result-rpc": `file:${tarball}`,
