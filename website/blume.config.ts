@@ -1,4 +1,5 @@
 import { defineConfig } from "blume";
+import { cloudflare } from "blume/deploy";
 import type { AstroIntegration } from "astro";
 
 /**
@@ -123,14 +124,6 @@ export default defineConfig({
     },
   },
   seo: {
-    // Keep these explicit: they are the machine-discovery contract for the
-    // docs, not incidental Blume defaults.
-    agentReadability: true,
-    contentSignals: {
-      search: true,
-      aiInput: true,
-      aiTrain: true,
-    },
     og: {
       enabled: true,
       fonts: [
@@ -153,8 +146,19 @@ export default defineConfig({
     sitemap: true,
     structuredData: true,
   },
-  ai: {
+  agents: {
+    // Keep these explicit: they are the machine-discovery contract for the
+    // docs, not incidental Blume defaults.
+    agentReadability: true,
+    contentSignals: {
+      search: true,
+      aiInput: true,
+      aiTrain: true,
+    },
     llmsTxt: { enabled: true, openapi: false },
+    // /skill.md is the packaged skills/result-rpc/SKILL.md, staged by
+    // scripts/finalize-agent-assets.mjs, not Blume's generated page map.
+    skillMd: false,
     mcp: {
       enabled: true,
       route: "/mcp",
@@ -165,9 +169,5 @@ export default defineConfig({
   },
   // The home-page hero is a Motion island; nothing else on the site is React.
   integrations: [dedupeReact],
-  deployment: {
-    output: "server",
-    adapter: "cloudflare",
-    site: "https://result-rpc.com",
-  },
+  deployment: cloudflare({ site: "https://result-rpc.com" }),
 });
