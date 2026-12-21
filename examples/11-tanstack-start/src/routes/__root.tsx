@@ -25,7 +25,8 @@ export const Route = createRootRoute({
   component: RootLayout,
   errorComponent: ({ error }) => (
     <p role="alert" className="error">
-      Broken: {isTaggedError(error) ? error._tag : error.message}
+      Broken:{" "}
+      {isTaggedError(error) ? error._tag : error instanceof Error ? error.message : String(error)}
     </p>
   ),
 });
