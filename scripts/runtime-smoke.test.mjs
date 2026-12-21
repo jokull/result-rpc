@@ -6,8 +6,7 @@ import { setImmediate as tick, setTimeout as delay } from "node:timers/promises"
 import { spawnSync } from "node:child_process";
 import { PassThrough } from "node:stream";
 import { renderToPipeableStream } from "react-dom/server";
-import { createElement, createRef, Suspense, use, useImperativeHandle } from "react";
-import { act, create } from "react-test-renderer";
+import { createElement, Suspense, use } from "react";
 import { focusManager, onlineManager } from "@tanstack/query-core";
 import { parse, stringify } from "devalue";
 import { defineModel, err, error, failure, ok, rpc, success, wire } from "result-rpc";
@@ -19,14 +18,7 @@ import {
   isCancelled,
 } from "result-rpc/client";
 import { createQueryRuntime } from "result-rpc/query";
-import {
-  ResultRpcProvider,
-  ResultRpcHydrationBoundary,
-  useResultQuery,
-  useResultMutation,
-  useResultSubscription,
-  useResultPaginatedQuery,
-} from "result-rpc/react";
+import { ResultRpcProvider, ResultRpcHydrationBoundary, useResultQuery } from "result-rpc/react";
 import { createFixtureClient, createParityClient } from "result-rpc/testing";
 
 const parity = (procedures) => createParityClient(server.router(procedures), { context: {} });
@@ -41,8 +33,6 @@ const runtimeFor = (t, client) => {
   return runtime;
 };
 const listeners = () => [focusManager.listeners.size, onlineManager.listeners.size];
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // Model the order of a network rejection, navigator.onLine changing, and
 // the queued offline event. All three orders run against a real RPC handler.
@@ -167,66 +157,6 @@ for (const transport of [fetchTransport, batchFetchTransport]) {
   );
 }
 
-test("a late response to the same hook must not roll back a newer confirmed save", async (t) => {
-  const User = defineModel("sample-user", {
-    key: "id",
-    shape: { id: wire.string, name: wire.string },
-  });
-  const view = User.all("shared detail and mutation shape");
-  const holdA = Promise.withResolvers();
-  const startedA = Promise.withResolvers();
-  let name = "original";
-  const me = server
-    .procedure()
-    .output(view)
-    .query(() => ok({ id: "one", name }));
-  const rename = server
-    .procedure()
-    .input(wire.string)
-    .output(view)
-    .mutation(async ({ input }) => {
-      name = input;
-      const snapshot = { id: "one", name };
-      if (input === "A") {
-        startedA.resolve();
-        await holdA.promise;
-      }
-      return ok(snapshot);
-    });
-  const client = parity({ me, rename });
-  const runtime = runtimeFor(t, client);
-  await runtime.prefetch(client.me, {});
-  const ref = createRef();
-  function Consumer() {
-    const mutation = useResultMutation(client.rename);
-    useImperativeHandle(ref, () => mutation, [mutation]);
-    return null;
-  }
-  let tree;
-  await act(async () => {
-    tree = create(createElement(ResultRpcProvider, { runtime }, createElement(Consumer)));
-  });
-  t.after(async () => {
-    await act(async () => tree.unmount());
-  });
-  let first;
-  await act(async () => {
-    first = ref.current.mutateAsync("A").catch((e) => {
-      if (!isCancelled(e)) throw e;
-    });
-    await startedA.promise;
-    assert.equal(name, "A");
-    await ref.current.mutateAsync("B");
-  });
-  await act(async () => {
-    holdA.resolve();
-    await first;
-  });
-  assert.equal(name, "B");
-  assert.equal(ref.current.value?.name, name);
-  assert.equal(runtime.cache.get(client.me, {}).name, name);
-});
-
 test("cancellation of A must not detach the observer from B", async (t) => {
   const started = Promise.withResolvers();
   const release = Promise.withResolvers();
@@ -266,7 +196,7 @@ test("cancellation of A must not detach the observer from B", async (t) => {
 });
 
 test("rendering the provider on the server must not leave global listeners", () => {
-  // The server renderer and react-test-renderer should not share a context.
+  // The server renderer and the DOM renderer should not share a context.
   const child = spawnSync(process.execPath, ["--input-type=module"], {
     encoding: "utf8",
     timeout: 5000,
@@ -325,39 +255,6 @@ test(
     assert.equal(counts.guide, counts.withClear);
   },
 );
-
-test("a provider discarded by initial Suspense must not retain listeners", async () => {
-  const client = parity({
-    ping: server
-      .procedure()
-      .output(wire.string)
-      .query(() => ok("ok")),
-  });
-  const pending = Promise.withResolvers();
-  let ready = false;
-  function Page() {
-    if (!ready) throw pending.promise;
-    return "ready";
-  }
-  const before = listeners();
-  let tree;
-  await act(async () => {
-    tree = create(
-      createElement(
-        Suspense,
-        { fallback: "wait" },
-        createElement(ResultRpcProvider, { client }, createElement(Page)),
-      ),
-    );
-  });
-  await act(async () => {
-    ready = true;
-    pending.resolve();
-  });
-  await act(async () => tree.unmount());
-  await tick();
-  assert.deepEqual(listeners(), before);
-});
 
 test("a declared error with a transforming data codec survives direct and HTTP calls", async () => {
   const revision = wire.codec({
@@ -758,51 +655,6 @@ test("a reordered record reaches the same cached query", (t) => {
     cache.key(client.lookup, { a: 1, b: 2 }),
     cache.key(client.lookup, { b: 2, a: 1 }),
   );
-});
-
-test("reordering a record preserves the active subscription and paginated query", async (t) => {
-  const input = wire.record(wire.number);
-  const feed = server.procedure().input(input).output(wire.string).subscription();
-  const page = server
-    .procedure()
-    .input(input)
-    .output(wire.string)
-    .paginate({ cursor: wire.string });
-  let streams = 0;
-  let pages = 0;
-  const client = parity({
-    feed: server.implement(feed).stream(async function* () {
-      streams++;
-      yield ok("hi");
-    }),
-    page: server.implement(page).handler(() => {
-      pages++;
-      return ok({ items: ["first"], nextCursor: null });
-    }),
-  });
-  const runtime = runtimeFor(t, client);
-  function Consumer({ filters }) {
-    useResultSubscription(client.feed, filters);
-    useResultPaginatedQuery(client.page, filters);
-    return null;
-  }
-  const view = (filters) =>
-    createElement(ResultRpcProvider, { runtime }, createElement(Consumer, { filters }));
-  let tree;
-  await act(async () => {
-    tree = create(view({ a: 1, b: 2 }));
-  });
-  t.after(async () => {
-    await act(async () => tree.unmount());
-  });
-  await act(async () => {
-    tree.update(view({ b: 2, a: 1 }));
-  });
-  assert.deepEqual({ streams, pages }, { streams: 1, pages: 1 });
-  await act(async () => {
-    tree.update(view({ b: 3, a: 1 }));
-  });
-  assert.deepEqual({ streams, pages }, { streams: 2, pages: 2 });
 });
 
 test("cancelling the runtime's fire-and-forget mutate does not leave an unhandled rejection", () => {

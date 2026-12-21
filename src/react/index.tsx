@@ -376,6 +376,10 @@ const useStagedHydration = (
   state: DehydratedQueryRuntime | undefined,
 ): void => {
   const hydrated = useRef<StagedHydration | undefined>(undefined);
+  // Render-phase once-per-(runtime, state) guard. If this render is discarded
+  // (Suspense), the retry re-stages: entries created by the discarded attempt
+  // now exist, so they move to the post-commit phase and newer-wins applies.
+  /* oxlint-disable react/refs */
   if (
     state !== undefined &&
     (hydrated.current?.runtime !== runtime || hydrated.current.state !== state)
@@ -388,6 +392,7 @@ const useStagedHydration = (
       warnHydrationSkew(cause);
     }
   }
+  /* oxlint-enable react/refs */
   useEffect(() => {
     const current = hydrated.current;
     if (current?.runtime !== runtime || current.state !== state || !current.commit) return;
@@ -821,11 +826,13 @@ export const useResultMutation = <
   const runtime = useRuntime();
   const scope = useClaimScope();
   const scopeRef = useRef(scope);
+  // oxlint-disable-next-line react/refs -- latest-ref: written during render, read only in effects and callbacks
   scopeRef.current = scope;
   // The observer is created once per (runtime, procedure); every option is
   // read through a ref at use time. Inline options objects — the way React
   // codebases naturally write them — must never resubscribe or loop.
   const optionsRef = useRef(options);
+  // oxlint-disable-next-line react/refs -- latest-ref: written during render, read only in effects and callbacks
   optionsRef.current = options;
   const definitions = useMemo(() => {
     const metadata = getProcedureClientMetadata(procedure);
@@ -866,9 +873,11 @@ export const useResultMutation = <
         return optionsRef.current.onSettled?.(result, input, context, cache);
       },
     };
+    // oxlint-disable-next-line react/refs -- the observer reads options and scope through refs only when a mutation runs
     return runtime.mutation(procedure, dynamicOptions);
   }, [runtime, procedure, definitions]);
   const observerRef = useRef(observer);
+  // oxlint-disable-next-line react/refs -- latest-ref: written during render, read only in effects and callbacks
   observerRef.current = observer;
   const notifyClaim = useClaimNotifier(procedure);
   const [resetHeld] = useState(() => () => observerRef.current.reset());
@@ -888,6 +897,7 @@ export const useResultMutation = <
   useEffect(() => () => observer.destroy(), [observer]);
   const state = useSyncExternalStore(subscribe, observer.getCurrentState, observer.getCurrentState);
   const stateRef = useRef(state);
+  // oxlint-disable-next-line react/refs -- latest-ref: written during render, read only in effects and callbacks
   stateRef.current = state;
   const [mutateAsync] = useState(() => async (input: ProcedureClientInput<TProcedureClient>) => {
     const result = await stateRef.current.mutateAsync(input);

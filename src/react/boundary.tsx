@@ -137,8 +137,10 @@ export const boundaryShells = (options: BoundaryShellsOptions = {}): BoundaryShe
   const AutoResume = ({ children }: { readonly children?: ReactNode }): ReactNode => {
     const held = TransportShell.useHeld();
     const heldRef = useRef(held.affected);
+    // oxlint-disable-next-line react/refs -- latest-ref: written during render, read only in effects and callbacks
     heldRef.current = held.affected;
     const resumeRef = useRef(held.resume);
+    // oxlint-disable-next-line react/refs -- latest-ref: written during render, read only in effects and callbacks
     resumeRef.current = held.resume;
     const lastResumeAt = useRef(0);
     useEffect(

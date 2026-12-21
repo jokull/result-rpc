@@ -1,6 +1,13 @@
-import "./test-setup.js";
 import { expect, test } from "bun:test";
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+import {
+  act,
+  change,
+  click,
+  find,
+  render,
+  submit,
+  type Rendered,
+} from "../../tests/support/render.js";
 import { err, ok } from "../../src/index.js";
 import { makeClient, type AppClient } from "./client.js";
 import { seedDb, TODAY } from "./world.js";
@@ -66,29 +73,20 @@ async function createWorld(options: WorldOptions = {}) {
 
 // -- render helpers ---------------------------------------------------------------
 
-function instanceText(node: ReactTestInstance | string): string {
-  if (typeof node === "string") return node;
-  return node.children.map(instanceText).join("");
+function flattenText(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  if (node.nodeType !== Node.ELEMENT_NODE) return "";
+  return `${[...node.childNodes].map(flattenText).join("")}\n`;
 }
 
-function flattenText(node: unknown): string {
-  if (node === null || node === undefined) return "";
-  if (typeof node === "string") return node;
-  if (Array.isArray(node)) return node.map(flattenText).join("");
-  if (typeof node === "object" && "children" in (node as object)) {
-    return `${flattenText((node as { children: unknown }).children)}\n`;
-  }
-  return "";
-}
-
-const textOf = (renderer: ReactTestRenderer) => flattenText(renderer.toJSON());
+const textOf = (renderer: Rendered) => [...renderer.container.childNodes].map(flattenText).join("");
 
 const occurrences = (text: string, needle: string) => text.split(needle).length - 1;
 
-async function render(element: React.ReactElement): Promise<ReactTestRenderer> {
-  let renderer: ReactTestRenderer | undefined;
+async function mount(element: React.ReactElement): Promise<Rendered> {
+  let renderer: Rendered | undefined;
   await act(async () => {
-    renderer = create(element);
+    renderer = render(element);
   });
   return renderer!;
 }
@@ -98,7 +96,7 @@ const settle = async (): Promise<void> => {
 };
 
 async function waitForText(
-  renderer: ReactTestRenderer,
+  renderer: Rendered,
   predicate: (text: string) => boolean,
   label: string,
 ): Promise<void> {
@@ -111,53 +109,47 @@ async function waitForText(
   throw new Error(`timed out waiting for ${label}\n--- rendered ---\n${textOf(renderer)}`);
 }
 
-async function clickButton(renderer: ReactTestRenderer, label: string): Promise<void> {
-  const button = renderer.root
-    .findAllByType("button")
-    .find((candidate) => instanceText(candidate) === label);
+async function clickButton(renderer: Rendered, label: string): Promise<void> {
+  const button = [...renderer.container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === label,
+  );
   if (!button) throw new Error(`no button labelled "${label}"`);
   await act(async () => {
-    button.props.onClick();
+    click(button);
   });
 }
 
-async function typeInto(
-  renderer: ReactTestRenderer,
-  placeholder: string,
-  value: string,
-): Promise<void> {
-  const input = renderer.root
-    .findAllByType("input")
-    .find((candidate) => candidate.props.placeholder === placeholder);
-  if (!input) throw new Error(`no input with placeholder "${placeholder}"`);
+async function typeInto(renderer: Rendered, placeholder: string, value: string): Promise<void> {
+  const input = find<HTMLInputElement>(
+    renderer,
+    `input[placeholder=${JSON.stringify(placeholder)}]`,
+  );
   await act(async () => {
-    input.props.onChange({ target: { value } });
+    change(input, value);
   });
 }
 
-async function chooseRating(renderer: ReactTestRenderer, value: string): Promise<void> {
+async function chooseRating(renderer: Rendered, value: string): Promise<void> {
   await act(async () => {
-    renderer.root.findByType("select").props.onChange({ target: { value } });
+    change(find<HTMLSelectElement>(renderer, "select"), value);
   });
 }
 
-async function submitForm(renderer: ReactTestRenderer, buttonLabel: string): Promise<void> {
-  const button = renderer.root
-    .findAllByType("button")
-    .find((candidate) => instanceText(candidate) === buttonLabel);
+async function submitForm(renderer: Rendered, buttonLabel: string): Promise<void> {
+  const button = [...renderer.container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === buttonLabel,
+  );
   if (!button) throw new Error(`no button labelled "${buttonLabel}"`);
-  let form: ReactTestInstance | null = button.parent ?? null;
-  while (form && form.type !== "form") form = form.parent ?? null;
+  const form = button.closest("form");
   if (!form) throw new Error(`button "${buttonLabel}" is not inside a form`);
-  const target = form;
   await act(async () => {
-    target.props.onSubmit({ preventDefault: () => undefined });
+    submit(form);
   });
 }
 
 /** Renders the full dashboard and waits for every panel's initial data. */
-async function renderSettledApp(client: AppClient): Promise<ReactTestRenderer> {
-  const renderer = await render(<App client={client} />);
+async function renderSettledApp(client: AppClient): Promise<Rendered> {
+  const renderer = await mount(<App client={client} />);
   await waitForText(
     renderer,
     (text) =>
@@ -466,7 +458,7 @@ test("users.rename patches the author across cached review pages, the profile ca
   // means one author can never hold two rows in one hotel's feed. So the
   // cross-page world is two paginated feeds: the dashboard's Okura panel
   // (Kenji on page 2) plus a Granvia panel (Kenji on page 1).
-  const renderer = await render(
+  const renderer = await mount(
     <ResultRpcProvider client={client}>
       <BoundaryProvider>
         <Dashboard />

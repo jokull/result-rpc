@@ -34,6 +34,7 @@ const installFixture = (cwd) => {
 };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const rootPackage = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 // Vite resolves its root to a real path, so module ids are real paths too;
 // keep the fixture on the same side of macOS's /var -> /private/var symlink
 // or the relative-path graph assertions below match nothing.
@@ -192,8 +193,10 @@ const runReactLifecycleSmoke = (tarball, reactVersion) => {
         private: true,
         type: "module",
         dependencies: {
+          "@happy-dom/global-registrator":
+            rootPackage.devDependencies["@happy-dom/global-registrator"],
           react: reactVersion,
-          "react-test-renderer": reactVersion,
+          "react-dom": reactVersion,
           "result-rpc": `file:${tarball}`,
         },
       },
@@ -204,6 +207,10 @@ const runReactLifecycleSmoke = (tarball, reactVersion) => {
   writeFileSync(
     join(runtimeFixture, "probe.mjs"),
     readFileSync(join(root, "scripts/fixtures/react-claim-lifecycle.mjs"), "utf8"),
+  );
+  writeFileSync(
+    join(runtimeFixture, "dom.mjs"),
+    readFileSync(join(root, "tests/support/dom.mjs"), "utf8"),
   );
   execFileSync("pnpm", ["install", "--ignore-scripts"], {
     cwd: runtimeFixture,
@@ -536,7 +543,7 @@ export type EveryPublicSubpath = readonly [
         type: "module",
         scripts: { dev: "next dev", build: "next build" },
         dependencies: {
-          next: "16.3.8",
+          next: rootPackage.devDependencies.next,
           react: "19.3.0",
           "react-dom": "19.3.0",
           "result-rpc": `file:${tarball}`,

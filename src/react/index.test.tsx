@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Component, StrictMode, Suspense, useState, type ReactNode } from "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, render, type Rendered } from "../../tests/support/render.js";
 import { err, error, ok, wire, type Result } from "../index.js";
 import { createFixtureClient } from "../testing/index.js";
 import { fetchTransport, isCancelled, isClaimed } from "../client/transport.js";
@@ -25,10 +25,6 @@ import {
   useResultSuspenseQuery,
 } from "./index.js";
 import { createQueryRuntime } from "../query/runtime.js";
-
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const r = rpc.context<{}>();
 const value = r
@@ -138,9 +134,9 @@ describe("React bindings", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <StrictMode>
           <ResultRpcProvider client={client}>
             <CaptureOwned />
@@ -182,7 +178,7 @@ describe("React bindings", () => {
       clearBorrowed();
     });
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <StrictMode>
           <ResultRpcProvider runtime={borrowed}>
             <CaptureOwned />
@@ -209,9 +205,9 @@ describe("React bindings", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <Probe />
         </ResultRpcProvider>,
@@ -261,9 +257,9 @@ describe("React bindings", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <SessionShell.Provider>
             <Probe />
@@ -319,9 +315,9 @@ describe("React bindings", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <SessionShell.Provider>
             <Probe />
@@ -370,9 +366,9 @@ describe("React bindings", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <SessionShell.Provider>
             <Probe />
@@ -437,9 +433,9 @@ describe("React bindings", () => {
         return null;
       }
 
-      let renderer: ReactTestRenderer | undefined;
+      let renderer: Rendered | undefined;
       await act(async () => {
-        renderer = create(
+        renderer = render(
           <ResultRpcProvider runtime={runtime}>
             <RetryShell.Provider>
               {hook === "shell" ? <ShellProbe /> : <PlainProbe />}
@@ -577,12 +573,12 @@ describe("React bindings", () => {
         return null;
       }
 
-      let renderer: ReactTestRenderer | undefined;
+      let renderer: Rendered | undefined;
       const originalConsoleError = console.error;
       console.error = () => undefined;
       try {
         await act(async () => {
-          renderer = create(
+          renderer = render(
             <ResultRpcProvider runtime={runtime}>
               <CollisionShell.Provider>
                 <Holdings />
@@ -633,9 +629,9 @@ describe("React bindings", () => {
       return <span>{state.state === "success" ? state.value : state.error._tag}</span>;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <StrictMode>
           <ResultRpcProvider runtime={runtime}>
             <SubscriptionProbe />
@@ -649,7 +645,7 @@ describe("React bindings", () => {
     });
     expect(subscriptionState?.connection).toBe("closed");
     expect(subscriptionState?.result).toEqual(ok("event:one"));
-    expect(JSON.stringify(renderer?.toJSON())).toContain("suspense");
+    expect(renderer?.html()).toContain("suspense");
     await act(async () => renderer?.unmount());
     runtime.clear();
   });
@@ -678,9 +674,9 @@ describe("React bindings", () => {
       return <Probe generation={generation} />;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <Host />
         </ResultRpcProvider>,
@@ -750,9 +746,9 @@ describe("React bindings", () => {
       return <Probe generation={generation} />;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <Host />
         </ResultRpcProvider>,
@@ -810,9 +806,9 @@ describe("React bindings", () => {
       return <Probe generation={generation} />;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <Host />
         </ResultRpcProvider>,
@@ -886,9 +882,9 @@ describe("React bindings", () => {
       return <Probe generation={generation} />;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <Host />
         </ResultRpcProvider>,
@@ -921,9 +917,9 @@ describe("React bindings", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <Probe />
         </ResultRpcProvider>,

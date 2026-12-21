@@ -12,17 +12,13 @@
  * the signal to.
  */
 import { describe, expect, test } from "bun:test";
-import { act, create } from "react-test-renderer";
+import { act, render } from "../../tests/support/render.js";
 import { err, error, wire } from "../index.js";
 import { createFixtureClient } from "../testing/index.js";
 import { fetchTransport } from "../client/transport.js";
 import { createFetchHandler } from "../server/index.js";
 import { rpc } from "../server/contract.js";
 import { defineShell, ResultRpcProvider, useResultMutation } from "./index.js";
-
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const Denied = error({
   tag: "mutate-rejection/denied",
@@ -85,7 +81,7 @@ describe("a mutation whose failure a mounted shell claims", () => {
 
     const unhandled = await countingUnhandled(async () => {
       await act(async () => {
-        create(
+        render(
           <ResultRpcProvider client={client}>
             <DeniedShell.Provider>
               <Probe />
@@ -122,7 +118,7 @@ describe("a mutation whose failure a mounted shell claims", () => {
     }
 
     await act(async () => {
-      create(
+      render(
         <ResultRpcProvider client={client}>
           <DeniedShell.Provider>
             <Probe />

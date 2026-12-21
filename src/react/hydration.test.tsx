@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, create } from "react-test-renderer";
+import { act, render } from "../../tests/support/render.js";
 import { createElement } from "react";
 import { defineLayer, ok, transportErrors, wire } from "../index.js";
 import { defineModel } from "../model.js";
@@ -18,10 +18,6 @@ import {
   useResultQuery,
   useResultMutation,
 } from "./index.js";
-
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const User = defineModel("user", {
   key: "id",
@@ -170,9 +166,9 @@ describe("RSC hydration boundary", () => {
       return createElement("span", null, query.state);
     }
 
-    let renderer: ReturnType<typeof create>;
+    let renderer: ReturnType<typeof render>;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         createElement(
           ResultRpcProvider,
           { client: currentClient },
@@ -204,9 +200,9 @@ describe("RSC hydration boundary", () => {
         : createElement("span", null, "loading");
     }
 
-    let renderer: ReturnType<typeof create>;
+    let renderer: ReturnType<typeof render>;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         createElement(
           ResultRpcProvider,
           { client: world.client },
@@ -250,9 +246,9 @@ describe("RSC hydration boundary", () => {
     const consoleError = console.error;
     console.error = (...args: unknown[]) => calls.push(args);
     try {
-      let renderer: ReturnType<typeof create>;
+      let renderer: ReturnType<typeof render>;
       await act(async () => {
-        renderer = create(
+        renderer = render(
           createElement(ResultRpcProvider, { runtime }, createElement(App, { second: false })),
         );
       });
@@ -306,9 +302,9 @@ describe("RSC hydration boundary", () => {
     world.resetCount();
     const errors = captureConsoleErrors();
     try {
-      let renderer: ReturnType<typeof create>;
+      let renderer: ReturnType<typeof render>;
       await act(async () => {
-        renderer = create(createElement(App, { second: false }));
+        renderer = render(createElement(App, { second: false }));
       });
       await act(async () => {
         renderer!.update(createElement(App, { second: true }));
@@ -355,9 +351,9 @@ describe("RSC hydration boundary", () => {
     world.resetCount();
     const errors = captureConsoleErrors();
     try {
-      let renderer: ReturnType<typeof create>;
+      let renderer: ReturnType<typeof render>;
       await act(async () => {
-        renderer = create(createElement(App, { second: false }));
+        renderer = render(createElement(App, { second: false }));
       });
       expect(names.at(-1)).toBe("Ada");
       await act(async () => {
@@ -393,9 +389,9 @@ describe("RSC hydration boundary", () => {
 
     const errors = captureConsoleErrors();
     try {
-      let renderer: ReturnType<typeof create>;
+      let renderer: ReturnType<typeof render>;
       await act(async () => {
-        renderer = create(
+        renderer = render(
           createElement(ResultRpcProvider, { runtime, hydrate: stateA }, createElement(ObserveA)),
         );
       });
@@ -432,9 +428,9 @@ describe("RSC hydration boundary", () => {
       return createElement("span", null, q.state);
     }
 
-    let renderer: ReturnType<typeof create>;
+    let renderer: ReturnType<typeof render>;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         createElement(
           ResultRpcProvider,
           { client: world.client },
@@ -478,9 +474,9 @@ describe("RSC hydration boundary", () => {
       return createElement("span", null, q.state);
     }
 
-    let renderer: ReturnType<typeof create>;
+    let renderer: ReturnType<typeof render>;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         createElement(
           ResultRpcProvider,
           { client: world.client },
@@ -524,9 +520,9 @@ describe("RSC hydration boundary", () => {
       return createElement("span", null, query.state);
     }
 
-    let renderer: ReturnType<typeof create>;
+    let renderer: ReturnType<typeof render>;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         createElement(
           ResultRpcProvider,
           { client: world.client },
@@ -564,10 +560,10 @@ describe("RSC hydration boundary", () => {
       return createElement("span", null, q.state);
     }
 
-    let renderer: ReturnType<typeof create>;
+    let renderer: ReturnType<typeof render>;
     // Must not throw during render.
     await act(async () => {
-      renderer = create(
+      renderer = render(
         createElement(
           ResultRpcProvider,
           { client: world.client },
@@ -605,9 +601,9 @@ describe("direct server caller", () => {
       return createElement("span", null, q.state);
     }
 
-    let renderer: ReturnType<typeof create>;
+    let renderer: ReturnType<typeof render>;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         createElement(
           ResultRpcProvider,
           { client: world.client },
@@ -651,9 +647,9 @@ describe("direct server caller", () => {
       return createElement("span", null, seen.at(-1));
     }
 
-    let renderer: ReturnType<typeof create>;
+    let renderer: ReturnType<typeof render>;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         createElement(
           browserReact.ResultRpcProvider,
           { client: world.client },

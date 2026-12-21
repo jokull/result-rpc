@@ -9,16 +9,6 @@ const assets = resolve(output, "client");
 
 await mkdir(assets, { recursive: true });
 
-for (const name of [
-  "agent-readability.json",
-  "llms-full.txt",
-  "llms.txt",
-  "robots.txt",
-  "sitemap.xml",
-]) {
-  await copyFile(resolve(output, name), resolve(assets, name));
-}
-
 const canonicalSkill = await readFile(resolve(repository, "skills/result-rpc/SKILL.md"), "utf8");
 await copyFile(resolve(repository, "skills/result-rpc/SKILL.md"), resolve(assets, "skill.md"));
 const builtSkill = await readFile(resolve(assets, "skill.md"), "utf8");

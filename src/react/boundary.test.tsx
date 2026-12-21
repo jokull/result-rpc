@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Component, type ReactNode } from "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, render, type Rendered } from "../../tests/support/render.js";
 import { err, error, ok, wire } from "../index.js";
 import { createFixtureClient } from "../testing/index.js";
 import { fetchTransport, type ClientTransport } from "../client/transport.js";
@@ -9,10 +9,6 @@ import { rpc } from "../server/contract.js";
 import { boundaryShells } from "./boundary.js";
 import { createQueryRuntime } from "../query/runtime.js";
 import { ResultRpcProvider } from "./index.js";
-
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -79,10 +75,10 @@ describe("boundaryShells", () => {
       return <p>state:{(state as { state: string }).state}</p>;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     const runtime = createQueryRuntime({ client });
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <BoundaryProvider>
             <Probe />
@@ -91,7 +87,7 @@ describe("boundaryShells", () => {
       );
       await settle();
     });
-    const html = JSON.stringify(renderer!.toJSON());
+    const html = renderer!.html();
     // claimed, so the operation pauses instead of surfacing failure
     expect(html).toContain("state:");
     expect(html).not.toContain("state:failure");
@@ -115,9 +111,9 @@ describe("boundaryShells", () => {
     }
 
     const runtime = createQueryRuntime({ client });
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <BoundaryProvider>
             <CatchAll>
@@ -174,9 +170,9 @@ describe("boundaryShells", () => {
     }
 
     const runtime = createQueryRuntime({ client });
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <BoundaryProvider>
             <Probe />
@@ -225,9 +221,9 @@ describe("boundaryShells", () => {
     }
 
     const runtime = createQueryRuntime({ client });
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <BoundaryProvider>
             <Probe />
@@ -237,7 +233,7 @@ describe("boundaryShells", () => {
       await settle();
     });
     // claimed and held: the browser still claims online, so this is "degraded"
-    expect(JSON.stringify(renderer!.toJSON())).not.toContain("failure");
+    expect(renderer!.html()).not.toContain("failure");
     expect(status).toBe("degraded");
 
     offline = false;
@@ -245,7 +241,7 @@ describe("boundaryShells", () => {
       globalThis.dispatchEvent(new Event("online"));
       await settle();
     });
-    expect(JSON.stringify(renderer!.toJSON())).toContain("success");
+    expect(renderer!.html()).toContain("success");
     expect(status).toBe("online");
     await act(async () => renderer!.unmount());
     runtime.clear();
@@ -278,9 +274,9 @@ describe("boundaryShells", () => {
     }
 
     const runtime = createQueryRuntime({ client });
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <BoundaryProvider>
             <Probe />
@@ -338,10 +334,10 @@ describe("boundaryShells", () => {
     }
 
     const runtime = createQueryRuntime({ client });
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     try {
       await act(async () => {
-        renderer = create(
+        renderer = render(
           <ResultRpcProvider runtime={runtime}>
             <BoundaryProvider>
               <Probe />

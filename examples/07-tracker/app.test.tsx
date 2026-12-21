@@ -1,7 +1,15 @@
 import { goOffline, goOnline } from "./test-setup.js";
 import { afterEach, expect, test } from "bun:test";
 import { useState } from "react";
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+import {
+  act,
+  change,
+  click,
+  find,
+  render,
+  submit,
+  type Rendered,
+} from "../../tests/support/render.js";
 import { err, fieldIssues, ok, pickErrors, rpc, wire } from "../../src/index.js";
 import { createBrowserClient, fetchTransport } from "../../src/client/index.js";
 import { createResultRpcReact, useResultMutation, useResultQuery } from "../../src/react/index.js";
@@ -68,27 +76,18 @@ function createWorld(options: WorldOptions = {}) {
 
 // -- render helpers ---------------------------------------------------------------
 
-function instanceText(node: ReactTestInstance | string): string {
-  if (typeof node === "string") return node;
-  return node.children.map(instanceText).join("");
+function flattenText(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  if (node.nodeType !== Node.ELEMENT_NODE) return "";
+  return `${[...node.childNodes].map(flattenText).join("")}\n`;
 }
 
-function flattenText(node: unknown): string {
-  if (node === null || node === undefined) return "";
-  if (typeof node === "string") return node;
-  if (Array.isArray(node)) return node.map(flattenText).join("");
-  if (typeof node === "object" && "children" in (node as object)) {
-    return `${flattenText((node as { children: unknown }).children)}\n`;
-  }
-  return "";
-}
+const textOf = (renderer: Rendered) => [...renderer.container.childNodes].map(flattenText).join("");
 
-const textOf = (renderer: ReactTestRenderer) => flattenText(renderer.toJSON());
-
-async function render(element: React.ReactElement): Promise<ReactTestRenderer> {
-  let renderer: ReactTestRenderer | undefined;
+async function mount(element: React.ReactElement): Promise<Rendered> {
+  let renderer: Rendered | undefined;
   await act(async () => {
-    renderer = create(element);
+    renderer = render(element);
   });
   return renderer!;
 }
@@ -98,7 +97,7 @@ const settle = async (): Promise<void> => {
 };
 
 async function waitForText(
-  renderer: ReactTestRenderer,
+  renderer: Rendered,
   predicate: (text: string) => boolean,
   label: string,
 ): Promise<void> {
@@ -111,31 +110,31 @@ async function waitForText(
   throw new Error(`timed out waiting for ${label}\n--- rendered ---\n${textOf(renderer)}`);
 }
 
-async function clickButton(renderer: ReactTestRenderer, label: string): Promise<void> {
-  const button = renderer.root
-    .findAllByType("button")
-    .find((candidate) => instanceText(candidate) === label);
+async function clickButton(renderer: Rendered, label: string): Promise<void> {
+  const button = [...renderer.container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === label,
+  );
   if (!button) throw new Error(`no button labelled "${label}"`);
   await act(async () => {
-    button.props.onClick();
+    click(button);
   });
 }
 
-async function typeTitle(renderer: ReactTestRenderer, value: string): Promise<void> {
+async function typeTitle(renderer: Rendered, value: string): Promise<void> {
   await act(async () => {
-    renderer.root.findByType("input").props.onChange({ target: { value } });
+    change(find<HTMLInputElement>(renderer, "input"), value);
   });
 }
 
-async function submitForm(renderer: ReactTestRenderer): Promise<void> {
+async function submitForm(renderer: Rendered): Promise<void> {
   await act(async () => {
-    renderer.root.findByType("form").props.onSubmit({ preventDefault: () => undefined });
+    submit(find<HTMLFormElement>(renderer, "form"));
   });
 }
 
-async function chooseAssignee(renderer: ReactTestRenderer, userId: string): Promise<void> {
+async function chooseAssignee(renderer: Rendered, userId: string): Promise<void> {
   await act(async () => {
-    renderer.root.findByType("select").props.onChange({ target: { value: userId } });
+    change(find<HTMLSelectElement>(renderer, "select"), userId);
   });
 }
 
@@ -198,7 +197,7 @@ test("users.list collapses upstream unreachable/malformed to directory/unavailab
 
 test("assign updates the list row and detail by entity identity with zero refetches", async () => {
   const { client, counts } = createWorld();
-  const renderer = await render(<App client={client} />);
+  const renderer = await mount(<App client={client} />);
 
   await waitForText(
     renderer,
@@ -237,7 +236,7 @@ test("assign updates the list row and detail by entity identity with zero refetc
 
 test("close patches the issue by identity and touch(Project) refetches the projects panel", async () => {
   const { client, counts } = createWorld();
-  const renderer = await render(<App client={client} />);
+  const renderer = await mount(<App client={client} />);
 
   await waitForText(
     renderer,
@@ -287,7 +286,7 @@ test("offline mount pauses (never fails), banner shows, online event auto-resume
       </BoundaryProvider>
     </ResultRpcProvider>
   );
-  const renderer = await render(tree(false));
+  const renderer = await mount(tree(false));
   await act(async () => {
     goOffline();
   });
@@ -318,7 +317,7 @@ test("offline mount pauses (never fails), banner shows, online event auto-resume
 
 test("create invalidates the issues list via .affects and touches the project", async () => {
   const { client, counts } = createWorld();
-  const renderer = await render(<App client={client} />);
+  const renderer = await mount(<App client={client} />);
 
   await waitForText(renderer, (text) => text.includes("Fix login bug"), "initial list");
   expect(counts["issues.list"]).toBe(1);
@@ -348,7 +347,7 @@ test("optimistic create shows the row immediately and rolls back on domain failu
     release = resolve;
   });
   const { client, counts } = createWorld({ gate: () => gatePromise });
-  const renderer = await render(<App client={client} />);
+  const renderer = await mount(<App client={client} />);
   await waitForText(
     renderer,
     (text) => text.includes("Fix login bug · open · Bob"),
@@ -386,7 +385,7 @@ test("optimistic create shows the row immediately and rolls back on domain failu
 
 test("the form catches schema-invalid input before the wire; nothing is sent", async () => {
   const { client, counts } = createWorld();
-  const renderer = await render(<App client={client} />);
+  const renderer = await mount(<App client={client} />);
   await waitForText(renderer, (text) => text.includes("Create issue"), "form rendered");
 
   await typeTitle(renderer, "no");
@@ -432,7 +431,7 @@ test("codec-rejected input on the same-version client is a caller bug: mutate re
       </div>
     );
   }
-  const renderer = await render(
+  const renderer = await mount(
     <ResultRpcProvider client={client}>
       <RawCreateProbe />
     </ResultRpcProvider>,
@@ -493,7 +492,7 @@ test("a stale-shaped client gets server/bad-request projected onto fields", asyn
     );
   }
 
-  const renderer = await render(
+  const renderer = await mount(
     <LooseResultRpcProvider client={looseClient}>
       <StaleDeployForm />
     </LooseResultRpcProvider>,
@@ -514,14 +513,14 @@ test("a stale-shaped client gets server/bad-request projected onto fields", asyn
 test("issue page renders catalog messages for not-found and forbidden", async () => {
   const { client } = createWorld();
 
-  const missing = await render(<App client={client} detailId="issue-404" />);
+  const missing = await mount(<App client={client} detailId="issue-404" />);
   await waitForText(
     missing,
     (text) => text.includes("Issue issue-404 was not found."),
     "not-found catalog message",
   );
 
-  const forbidden = await render(<App client={client} detailId="issue-3" />);
+  const forbidden = await mount(<App client={client} detailId="issue-3" />);
   await waitForText(
     forbidden,
     (text) => text.includes("You do not have access to project proj-secret."),
@@ -533,7 +532,7 @@ test("issue page renders catalog messages for not-found and forbidden", async ()
 
 test("assigning a closed issue renders the closed-at instant from the error data", async () => {
   const { client } = createWorld();
-  const renderer = await render(<App client={client} detailId="issue-2" />);
+  const renderer = await mount(<App client={client} detailId="issue-2" />);
 
   await waitForText(renderer, (text) => text.includes("Archive old docs"), "closed issue detail");
   await chooseAssignee(renderer, "user-bob");
@@ -551,7 +550,7 @@ test("assigning a closed issue renders the closed-at instant from the error data
 
 test("activity feed renders streamed events and settles closed", async () => {
   const { client } = createWorld();
-  const renderer = await render(<App client={client} />);
+  const renderer = await mount(<App client={client} />);
 
   await waitForText(
     renderer,
@@ -565,7 +564,7 @@ test("activity feed renders streamed events and settles closed", async () => {
 
 test("a signed-out visitor sees the fallback and the sign-in reaction fires once", async () => {
   const { client, counts } = createWorld({ userId: null });
-  const renderer = await render(<App client={client} />);
+  const renderer = await mount(<App client={client} />);
 
   await waitForText(renderer, (text) => text.includes("Signing you in…"), "viewer shell fallback");
   await act(settle);

@@ -14,7 +14,7 @@
     "typecheck": "npm run cf-typegen && tsc --noEmit"
   },
   "dependencies": {
-    "next": "16.3.8",
+    "next": "16.5.3",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "result-rpc": "file:.."
@@ -28,7 +28,7 @@
     "@vitejs/plugin-rsc": "0.5.35",
     "cf": "1.0.0-beta.12",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.3.8",
+    "eslint-config-next": "16.5.3",
     "react-server-dom-webpack": "19.3.0",
     "tsx": "4.23.15",
     "typescript": "5.9.3",

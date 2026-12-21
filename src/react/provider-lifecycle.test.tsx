@@ -2,7 +2,7 @@
 // that only active consumers retain a client, even across render replays.
 import { describe, expect, test } from "bun:test";
 import { StrictMode } from "react";
-import { act, create } from "react-test-renderer";
+import { act, render } from "../../tests/support/render.js";
 import { focusManager, onlineManager } from "@tanstack/query-core";
 import { ok, wire } from "../index.js";
 import { createFixtureClient } from "../testing/index.js";
@@ -10,10 +10,6 @@ import { fetchTransport } from "../client/transport.js";
 import { createFetchHandler } from "../server/index.js";
 import { rpc } from "../server/contract.js";
 import { ResultRpcProvider, useResultQuery } from "./index.js";
-
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const boot = () => {
   const app = rpc.context<{}>();
@@ -49,14 +45,14 @@ function Consumer({ client }: { client: ReturnType<typeof boot> }) {
 const mountAndUnmount = async (strict: boolean, active = true) => {
   const client = boot();
   const before = listeners();
-  let renderer: ReturnType<typeof create> | undefined;
+  let renderer: ReturnType<typeof render> | undefined;
   const tree = (
     <ResultRpcProvider client={client}>
       {active ? <Consumer client={client} /> : null}
     </ResultRpcProvider>
   );
   await act(async () => {
-    renderer = create(strict ? <StrictMode>{tree}</StrictMode> : tree);
+    renderer = render(strict ? <StrictMode>{tree}</StrictMode> : tree);
   });
   const mounted = listeners();
   await act(async () => {

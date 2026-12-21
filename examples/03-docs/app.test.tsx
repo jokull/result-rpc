@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import {
+  act,
+  change,
+  click,
+  find,
+  render,
+  submit,
+  type Rendered,
+} from "../../tests/support/render.js";
 import { createDocHandler } from "./server.js";
 import { DocsApp, makeDocClient, signInReactions, ViewerShell, type DocClient } from "./ui.js";
-
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
@@ -24,9 +28,9 @@ const boot = async (session?: string) => {
 };
 
 const mount = async (client: DocClient, docId: string) => {
-  let renderer: ReactTestRenderer | undefined;
+  let renderer: Rendered | undefined;
   await act(async () => {
-    renderer = create(<DocsApp client={client} docId={docId} />);
+    renderer = render(<DocsApp client={client} docId={docId} />);
     await settle();
   });
   return renderer!;
@@ -35,7 +39,7 @@ const mount = async (client: DocClient, docId: string) => {
 test("03-docs: signed-in flow renders through every layer", async () => {
   const client = await boot("tok_1");
   const renderer = await mount(client, "doc_1");
-  const html = JSON.stringify(renderer.toJSON());
+  const html = renderer.html();
   expect(html).toContain("Welcome back, "); // SessionShell value
   expect(html).toContain("Roadmap"); // page query
   expect(html).toContain("Planned by "); // ViewerShell guarantee
@@ -47,22 +51,19 @@ test("03-docs: signed-in flow renders through every layer", async () => {
 test("03-docs: renaming a locked doc surfaces exactly DocLocked", async () => {
   const client = await boot("tok_1");
   const renderer = await mount(client, "doc_2");
-  const form = renderer.root.findByType("form");
   await act(async () => {
-    form.props.onSubmit({
-      preventDefault: () => undefined,
-      currentTarget: { elements: { namedItem: () => ({ value: "Budget 2027" }) } },
-    });
+    change(find<HTMLInputElement>(renderer, 'input[name="title"]'), "Budget 2027");
+    submit(find<HTMLFormElement>(renderer, "form"));
     await settle();
   });
-  expect(JSON.stringify(renderer.toJSON())).toContain("Locked by u_2");
+  expect(renderer.html()).toContain("Locked by u_2");
   await act(async () => renderer.unmount());
 });
 
 test("03-docs: signed-out visitors see the public shell and the sign-in reaction", async () => {
   const client = await boot(undefined);
   const renderer = await mount(client, "doc_1");
-  const html = JSON.stringify(renderer.toJSON());
+  const html = renderer.html();
   expect(html).toContain("Welcome, guest"); // SessionShell provides null
   expect(html).toContain("signing in…"); // ViewerShell fallback
   expect(html).not.toContain("Planned by"); // authed subtree never rendered
@@ -73,7 +74,7 @@ test("03-docs: signed-out visitors see the public shell and the sign-in reaction
 test("03-docs: a missing doc is the page's own failure branch", async () => {
   const client = await boot("tok_1");
   const renderer = await mount(client, "doc_404");
-  const html = JSON.stringify(renderer.toJSON());
+  const html = renderer.html();
   expect(html).toContain("does not exist.");
   expect(html).toContain("doc_404");
   expect(html).not.toContain("Loading doc…"); // terminal failure, not a spinner
@@ -94,17 +95,16 @@ test("03-docs: the subscription streams under the same union", async () => {
 test("03-docs: the avatar patches the header by identity — zero refetches", async () => {
   const client = await boot("tok_1");
   const renderer = await mount(client, "doc_1");
-  expect(JSON.stringify(renderer.toJSON())).toContain("v1.png");
+  expect(renderer.html()).toContain("v1.png");
   const before = requests;
 
-  const button = renderer.root.findByType("button");
   await act(async () => {
-    button.props.onClick();
+    click(find(renderer, "button"));
     await settle();
   });
 
   // header (whoami) AND viewer (me) both show the new avatar...
-  expect(JSON.stringify(renderer.toJSON())).toContain("v2.png");
+  expect(renderer.html()).toContain("v2.png");
   // ...from exactly one request: the mutation. No query refetched.
   expect(requests).toBe(before + 1);
   await act(async () => renderer.unmount());

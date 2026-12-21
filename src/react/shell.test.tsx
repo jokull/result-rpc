@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Component, StrictMode, Suspense, useState, type ReactNode } from "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { act, render, type Rendered } from "../../tests/support/render.js";
 import { defectErrors, err, error, ok, transportErrors, wire } from "../index.js";
 import type { ClientEvent } from "../client/client.js";
 import { fetchTransport, type ClientTransport } from "../client/transport.js";
@@ -15,10 +15,6 @@ import {
   useResultQuery,
   useResultSuspenseQuery,
 } from "./index.js";
-
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const SessionExpired = error({
   tag: "auth/session-expired",
@@ -154,9 +150,9 @@ describe("shells", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <Boundary onCaught={(value) => (caught = value)}>
             <RogueShell.Provider>
@@ -188,9 +184,9 @@ describe("shells", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AuthShell.Provider>
             <Probe />
@@ -222,9 +218,9 @@ describe("shells", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>
@@ -267,9 +263,9 @@ describe("shells", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>
@@ -307,9 +303,9 @@ describe("shells", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <Probe />
@@ -345,9 +341,9 @@ describe("shells", () => {
       return <span>ok</span>;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>
@@ -361,7 +357,7 @@ describe("shells", () => {
       );
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("server/internal");
+    expect(renderer?.html()).toContain("server/internal");
     expect(affected).toBe(0);
     expect(events.map((event) => event.type)).toEqual(["call", "failure"]);
     await act(async () => renderer?.unmount());
@@ -383,9 +379,9 @@ describe("shells", () => {
     const client = clientFor(httpTransport);
     const runtime = createQueryRuntime({ client });
     let caught: unknown;
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <Boundary
             onCaught={(value) => {
@@ -430,9 +426,9 @@ describe("ambient claiming", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>
@@ -487,9 +483,9 @@ describe("ambient claiming", () => {
       );
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AuthShell.Provider>
             <Host />
@@ -566,9 +562,9 @@ describe("ambient claiming", () => {
       );
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AuthShell.Provider>
             <Host />
@@ -643,9 +639,9 @@ describe("ambient claiming", () => {
       );
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AuthShell.Provider>
             <Host />
@@ -702,9 +698,9 @@ describe("ambient claiming", () => {
       );
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AuthShell.Provider>
             <Host />
@@ -720,7 +716,7 @@ describe("ambient claiming", () => {
       await settle();
     });
     expect(affected).toBe(0);
-    expect(JSON.stringify(renderer?.toJSON())).toContain("replacement");
+    expect(renderer?.html()).toContain("replacement");
 
     await act(async () => renderer?.unmount());
     runtime.clear();
@@ -742,9 +738,9 @@ describe("ambient claiming", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AuthShell.Provider>
             <Holdings />
@@ -776,9 +772,9 @@ describe("ambient claiming", () => {
       if (query.state === "failure") tag = query.error._tag;
       return null;
     }
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <Probe />
         </ResultRpcProvider>,
@@ -798,9 +794,9 @@ describe("ambient claiming", () => {
       return <span>rendered</span>;
     }
     let caught: unknown;
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <Boundary
             onCaught={(value) => {
@@ -840,9 +836,9 @@ describe("claim breadcrumbs", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>
@@ -921,9 +917,9 @@ describe("resume lifecycle", () => {
       return <span>{state.state === "success" ? state.value : state.error._tag}</span>;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <StrictMode>
           <ResultRpcProvider runtime={runtime}>
             <AuthShell.Provider>
@@ -937,7 +933,7 @@ describe("resume lifecycle", () => {
       );
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("loading");
+    expect(renderer?.html()).toContain("loading");
     expect(affected).toBe(1);
     expect(errorCount).toBe(1);
     expect(latestTag).toBe("auth/session-expired");
@@ -948,7 +944,7 @@ describe("resume lifecycle", () => {
       resume!();
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("data:a");
+    expect(renderer?.html()).toContain("data:a");
     expect(affected).toBe(0);
     expect(seen).toEqual(["auth/session-expired"]);
 
@@ -1014,9 +1010,9 @@ describe("resume lifecycle", () => {
       );
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AuthShell.Provider>
             <Host />
@@ -1025,7 +1021,7 @@ describe("resume lifecycle", () => {
       );
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("loading");
+    expect(renderer?.html()).toContain("loading");
     expect(affected).toBe(0);
 
     await act(async () => {
@@ -1105,9 +1101,9 @@ describe("resume lifecycle", () => {
       );
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AuthShell.Provider>
             <Host />
@@ -1116,7 +1112,7 @@ describe("resume lifecycle", () => {
       );
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("ready");
+    expect(renderer?.html()).toContain("ready");
 
     await act(async () => {
       suspendUpdate();
@@ -1196,9 +1192,9 @@ describe("resume lifecycle", () => {
       );
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AuthShell.Provider>
             <Host />
@@ -1207,7 +1203,7 @@ describe("resume lifecycle", () => {
       );
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("data:ready");
+    expect(renderer?.html()).toContain("data:ready");
 
     await act(async () => {
       showLate();
@@ -1217,13 +1213,13 @@ describe("resume lifecycle", () => {
       showNewer();
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("data:newer");
+    expect(renderer?.html()).toContain("data:newer");
 
     await act(async () => {
       releaseLate();
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("data:newer");
+    expect(renderer?.html()).toContain("data:newer");
     expect(affected).toBe(0);
     expect(reactions).toEqual([]);
 
@@ -1277,9 +1273,9 @@ describe("resume lifecycle", () => {
       return <span>{state.state === "success" ? state.value : state.error._tag}</span>;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <StrictMode>
           <ResultRpcProvider runtime={runtime}>
             <AuthShell.Provider>
@@ -1306,7 +1302,7 @@ describe("resume lifecycle", () => {
       resume!();
       await settle();
     });
-    const rendered = JSON.stringify(renderer?.toJSON());
+    const rendered = renderer?.html();
     expect(rendered).toContain("data:a");
     expect(rendered).toContain("data:b");
     expect(affected).toBe(0);
@@ -1359,9 +1355,9 @@ describe("resume lifecycle", () => {
       return <span>{state.state === "success" ? state.value : state.error._tag}</span>;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AuthShell.Provider>
             <Holdings />
@@ -1373,14 +1369,14 @@ describe("resume lifecycle", () => {
       );
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("data:a");
+    expect(renderer?.html()).toContain("data:a");
 
     sessionValid = false;
     await act(async () => {
       await refetch!();
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("data:a");
+    expect(renderer?.html()).toContain("data:a");
     expect(affected).toBe(1);
     expect(seen).toEqual(["auth/session-expired"]);
 
@@ -1390,7 +1386,7 @@ describe("resume lifecycle", () => {
       await settle();
     });
     expect(affected).toBe(0);
-    expect(JSON.stringify(renderer?.toJSON())).toContain("data:a");
+    expect(renderer?.html()).toContain("data:a");
 
     await act(async () => renderer?.unmount());
     runtime.clear();
@@ -1437,9 +1433,9 @@ describe("resume lifecycle", () => {
       return <span>{state.state === "success" ? state.value : state.error._tag}</span>;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={browserRuntime} hydrate={dehydrated}>
           <AuthShell.Provider>
             <Holdings />
@@ -1451,7 +1447,7 @@ describe("resume lifecycle", () => {
       );
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("hydrated:a");
+    expect(renderer?.html()).toContain("hydrated:a");
     expect(affected).toBe(1);
 
     sessionValid = true;
@@ -1460,7 +1456,7 @@ describe("resume lifecycle", () => {
       await settle();
     });
     expect(affected).toBe(0);
-    expect(JSON.stringify(renderer?.toJSON())).toContain("hydrated:a");
+    expect(renderer?.html()).toContain("hydrated:a");
 
     await act(async () => renderer?.unmount());
     browserRuntime.clear();
@@ -1476,9 +1472,9 @@ describe("resume lifecycle", () => {
       return <span>unreachable</span>;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>
@@ -1493,7 +1489,7 @@ describe("resume lifecycle", () => {
       );
       await settle();
     });
-    expect(JSON.stringify(renderer?.toJSON())).toContain("server/internal");
+    expect(renderer?.html()).toContain("server/internal");
 
     await act(async () => renderer?.unmount());
     runtime.clear();
@@ -1543,9 +1539,9 @@ describe("resume lifecycle", () => {
       return null;
     }
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(
+      renderer = render(
         <ResultRpcProvider runtime={runtime}>
           <AppShell.Provider>
             <DefectShell.Provider>
@@ -1603,9 +1599,9 @@ describe("resume lifecycle", () => {
       </ResultRpcProvider>
     );
 
-    let renderer: ReactTestRenderer | undefined;
+    let renderer: Rendered | undefined;
     await act(async () => {
-      renderer = create(tree);
+      renderer = render(tree);
       await settle();
     });
     expect(seen).toEqual(["auth/session-expired"]);
@@ -1617,7 +1613,7 @@ describe("resume lifecycle", () => {
     // cache, and again when the stale refetch produces a new error value —
     // onError is once per newly claimed error and must be idempotent)
     await act(async () => {
-      renderer = create(tree);
+      renderer = render(tree);
       await settle();
     });
     expect(seen.length).toBeGreaterThanOrEqual(2);
